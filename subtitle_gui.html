@@ -1,0 +1,1211 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>字幕翻译工作台 · Index-Translate</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%232563eb'/%3E%3Cstop offset='1' stop-color='%2360a5fa'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23g)'/%3E%3Ctext x='32' y='43' font-size='32' text-anchor='middle' fill='white' font-family='sans-serif'%3E译%3C/text%3E%3C/svg%3E">
+<style>
+  /* ================= 主题变量：浅色（默认） ================= */
+  :root, html[data-theme="light"] {
+    color-scheme: light;
+
+    --text: #1e293b;
+    --text-strong: #0f172a;
+    --muted: #64748b;
+    --faint: #94a3b8;
+
+    --accent: #2563eb;
+    --accent-2: #3b82f6;
+    --accent-ink: #1d4ed8;
+    --accent-soft: rgba(37, 99, 235, 0.10);
+    --accent-border: rgba(37, 99, 235, 0.28);
+    --ok: #10b981;
+    --warn: #d97706;
+    --err: #e11d48;
+
+    /* 页面与背景 */
+    --page-bg: #eef4fb;
+    --page-grad:
+      radial-gradient(1000px 620px at 8% -10%, rgba(147, 197, 253, 0.42), transparent 60%),
+      radial-gradient(900px 560px at 105% 0%, rgba(186, 230, 253, 0.50), transparent 58%),
+      radial-gradient(820px 520px at 50% 112%, rgba(219, 234, 254, 0.58), transparent 62%),
+      linear-gradient(180deg, #f3f8fd 0%, #eaf2fa 52%, #edf4fb 100%);
+    --grid-line: rgba(37, 99, 235, 0.045);
+
+    /* 卡片层：不透明为主，避免实时背景模糊带来的持续重绘 */
+    --glass-bg: linear-gradient(150deg, rgba(255, 255, 255, 0.97), rgba(249, 252, 255, 0.93));
+    --glass-border: rgba(148, 163, 184, 0.26);
+    --glass-shadow:
+      0 14px 34px rgba(30, 64, 175, 0.08),
+      0 2px 6px rgba(15, 23, 42, 0.04),
+      inset 0 1px 0 rgba(255, 255, 255, 0.95);
+
+    /* 内嵌表面 */
+    --chip-bg: rgba(241, 245, 249, 0.85);
+    --inset-bg: rgba(241, 245, 249, 0.90);
+    --inset-border: rgba(203, 213, 225, 0.78);
+    --row-bg: rgba(248, 250, 252, 0.92);
+    --row-border: rgba(226, 232, 240, 0.95);
+    --row-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+
+    /* 按钮 */
+    --btn-bg: #ffffff;
+    --btn-border: rgba(203, 213, 225, 0.92);
+    --btn-hover-bg: #f8fbff;
+    --btn-hover-border: rgba(37, 99, 235, 0.38);
+    --btn-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+    --primary-grad: linear-gradient(135deg, #2563eb 0%, #3b82f6 55%, #60a5fa 100%);
+    --primary-border: rgba(255, 255, 255, 0.42);
+    --primary-shadow: 0 12px 26px rgba(37, 99, 235, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+    --primary-shadow-hover: 0 16px 32px rgba(37, 99, 235, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.42);
+    --focus: #2563eb;
+
+    /* 分段控件 */
+    --seg-active-bg: #ffffff;
+    --seg-active-text: var(--accent-ink);
+    --seg-active-shadow: 0 2px 8px rgba(15, 23, 42, 0.09), 0 0 0 1px rgba(37, 99, 235, 0.22);
+    --seg-hover-bg: rgba(255, 255, 255, 0.72);
+
+    /* 上传区 */
+    --drop-bg: rgba(239, 246, 255, 0.62);
+    --drop-border: rgba(147, 197, 253, 0.95);
+    --drop-hover-bg: rgba(239, 246, 255, 0.98);
+    --dz-icon-fg: #1d4ed8;
+    --dz-icon-bg: linear-gradient(145deg, #eff6ff, #dbeafe);
+    --dz-icon-bd: rgba(147, 197, 253, 0.85);
+    --dz-icon-shadow: 0 10px 22px rgba(37, 99, 235, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+
+    /* 进度条 */
+    --track-bg: rgba(203, 213, 225, 0.55);
+    --progress-grad: linear-gradient(90deg, #2563eb, #3b82f6 50%, #60a5fa, #2563eb);
+    --progress-glow: rgba(59, 130, 246, 0.35);
+
+    /* Toast */
+    --toast-bg: rgba(255, 255, 255, 0.94);
+    --toast-text: #1e293b;
+    --toast-border: rgba(148, 163, 184, 0.34);
+    --toast-shadow: 0 18px 44px rgba(15, 23, 42, 0.16);
+
+    /* 细节 */
+    --scroll-thumb: rgba(100, 116, 139, 0.32);
+    --logo-bg: linear-gradient(145deg, #3b82f6, #2563eb);
+    --logo-border: rgba(255, 255, 255, 0.5);
+    --logo-shadow: 0 8px 18px rgba(37, 99, 235, 0.30), inset 0 1px 0 rgba(255, 255, 255, 0.4);
+    --selection: rgba(37, 99, 235, 0.22);
+    --foot: rgba(100, 116, 139, 0.86);
+
+    /* 文件类型徽标 */
+    --ext-srt-fg: #0369a1;
+    --ext-srt-bg: linear-gradient(145deg, #e0f2fe, #dbeafe);
+    --ext-srt-bd: rgba(56, 189, 248, 0.45);
+    --ext-vtt-fg: #6d28d9;
+    --ext-vtt-bg: linear-gradient(145deg, #ede9fe, #e0e7ff);
+    --ext-vtt-bd: rgba(139, 92, 246, 0.30);
+    --ext-lrc-fg: #be185d;
+    --ext-lrc-bg: linear-gradient(145deg, #fce7f3, #fae8ff);
+    --ext-lrc-bd: rgba(236, 72, 153, 0.28);
+
+    /* 状态徽标与危险色 */
+    --ok-ink: #047857;
+    --ok-bg: rgba(16, 185, 129, 0.10);
+    --ok-bd: rgba(16, 185, 129, 0.28);
+    --warn-ink: #b45309;
+    --warn-bg: rgba(245, 158, 11, 0.12);
+    --warn-bd: rgba(245, 158, 11, 0.32);
+    --muted-badge-bg: rgba(241, 245, 249, 0.92);
+    --err-bg: rgba(225, 29, 72, 0.06);
+    --err-bd: rgba(225, 29, 72, 0.35);
+    --danger-ink: #e11d48;
+    --danger-bg: rgba(225, 29, 72, 0.08);
+    --danger-bd: rgba(225, 29, 72, 0.26);
+    --toggle-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.07);
+  }
+
+  /* ================= 主题变量：深色 ================= */
+  html[data-theme="dark"] {
+    color-scheme: dark;
+
+    --text: #e6edf5;
+    --text-strong: #f8fafc;
+    --muted: #8b9bb0;
+    --faint: #6b7c93;
+
+    --accent: #4f8ff7;
+    --accent-2: #60a5fa;
+    --accent-ink: #93c5fd;
+    --accent-soft: rgba(79, 143, 247, 0.14);
+    --accent-border: rgba(96, 165, 250, 0.32);
+    --ok: #34d399;
+    --warn: #fbbf24;
+    --err: #fb7185;
+
+    --page-bg: #0c121a;
+    --page-grad:
+      radial-gradient(1000px 640px at 10% -12%, rgba(37, 99, 235, 0.22), transparent 62%),
+      radial-gradient(900px 560px at 102% 4%, rgba(14, 116, 144, 0.18), transparent 60%),
+      radial-gradient(780px 520px at 50% 112%, rgba(30, 64, 175, 0.16), transparent 62%),
+      linear-gradient(180deg, #0c121a 0%, #0d151f 50%, #0b1119 100%);
+    --grid-line: rgba(148, 163, 184, 0.045);
+
+    --glass-bg: linear-gradient(150deg, rgba(24, 34, 48, 0.97), rgba(18, 26, 38, 0.95));
+    --glass-border: rgba(148, 163, 184, 0.16);
+    --glass-shadow:
+      0 18px 40px rgba(2, 6, 16, 0.42),
+      inset 0 1px 0 rgba(255, 255, 255, 0.05);
+
+    --chip-bg: rgba(10, 16, 24, 0.55);
+    --inset-bg: rgba(11, 17, 26, 0.62);
+    --inset-border: rgba(148, 163, 184, 0.14);
+    --row-bg: rgba(255, 255, 255, 0.035);
+    --row-border: rgba(148, 163, 184, 0.12);
+    --row-shadow: none;
+
+    --btn-bg: rgba(255, 255, 255, 0.055);
+    --btn-border: rgba(148, 163, 184, 0.20);
+    --btn-hover-bg: rgba(255, 255, 255, 0.10);
+    --btn-hover-border: rgba(148, 163, 184, 0.34);
+    --btn-shadow: none;
+    --primary-grad: linear-gradient(135deg, #2563eb 0%, #3b82f6 55%, #60a5fa 100%);
+    --primary-border: rgba(147, 197, 253, 0.35);
+    --primary-shadow: 0 12px 28px rgba(29, 78, 216, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+    --primary-shadow-hover: 0 16px 34px rgba(37, 99, 235, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.30);
+    --focus: #60a5fa;
+
+    --seg-active-bg: linear-gradient(145deg, rgba(79, 143, 247, 0.34), rgba(59, 130, 246, 0.20));
+    --seg-active-text: #f1f7ff;
+    --seg-active-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 4px 14px rgba(2, 6, 16, 0.4), 0 0 0 1px rgba(96, 165, 250, 0.28);
+    --seg-hover-bg: rgba(255, 255, 255, 0.05);
+
+    --drop-bg: rgba(15, 23, 35, 0.45);
+    --drop-border: rgba(100, 116, 139, 0.42);
+    --drop-hover-bg: rgba(30, 41, 59, 0.55);
+    --dz-icon-fg: #93c5fd;
+    --dz-icon-bg: linear-gradient(145deg, rgba(59, 130, 246, 0.26), rgba(37, 99, 235, 0.14));
+    --dz-icon-bd: rgba(96, 165, 250, 0.30);
+    --dz-icon-shadow: 0 12px 26px rgba(2, 6, 16, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+
+    --track-bg: rgba(255, 255, 255, 0.07);
+    --progress-grad: linear-gradient(90deg, #2563eb, #60a5fa 50%, #38bdf8, #2563eb);
+    --progress-glow: rgba(59, 130, 246, 0.55);
+
+    --toast-bg: rgba(20, 29, 42, 0.92);
+    --toast-text: #eef4fb;
+    --toast-border: rgba(148, 163, 184, 0.22);
+    --toast-shadow: 0 18px 44px rgba(0, 0, 0, 0.50);
+
+    --scroll-thumb: rgba(148, 163, 184, 0.28);
+    --logo-bg: linear-gradient(145deg, #3b82f6, #1d4ed8);
+    --logo-border: rgba(147, 197, 253, 0.35);
+    --logo-shadow: 0 10px 22px rgba(29, 78, 216, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+    --selection: rgba(96, 165, 250, 0.40);
+    --foot: rgba(139, 155, 176, 0.75);
+
+    --ext-srt-fg: #7dd3fc;
+    --ext-srt-bg: linear-gradient(145deg, rgba(14, 165, 233, 0.22), rgba(59, 130, 246, 0.14));
+    --ext-srt-bd: rgba(56, 189, 248, 0.30);
+    --ext-vtt-fg: #c4b5fd;
+    --ext-vtt-bg: linear-gradient(145deg, rgba(139, 92, 246, 0.24), rgba(99, 102, 241, 0.14));
+    --ext-vtt-bd: rgba(167, 139, 250, 0.30);
+    --ext-lrc-fg: #f9a8d4;
+    --ext-lrc-bg: linear-gradient(145deg, rgba(236, 72, 153, 0.22), rgba(168, 85, 247, 0.14));
+    --ext-lrc-bd: rgba(244, 114, 182, 0.30);
+
+    --ok-ink: #6ee7b7;
+    --ok-bg: rgba(52, 211, 153, 0.12);
+    --ok-bd: rgba(52, 211, 153, 0.30);
+    --warn-ink: #fcd34d;
+    --warn-bg: rgba(251, 191, 36, 0.12);
+    --warn-bd: rgba(251, 191, 36, 0.30);
+    --muted-badge-bg: rgba(255, 255, 255, 0.055);
+    --err-bg: rgba(251, 113, 133, 0.08);
+    --err-bd: rgba(251, 113, 133, 0.40);
+    --danger-ink: #fda4af;
+    --danger-bg: rgba(251, 113, 133, 0.14);
+    --danger-bd: rgba(251, 113, 133, 0.30);
+    --toggle-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.35);
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    min-height: 100vh;
+    background: var(--page-bg);
+    color: var(--text);
+    font-family: "Inter", "SF Pro Display", -apple-system, BlinkMacSystemFont, "Segoe UI",
+      "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    font-size: 14px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    overflow-x: hidden;
+  }
+  ::selection { background: var(--selection); color: var(--text-strong); }
+
+  /* ---------- 背景：静态柔光渐变（无滤镜、无动画，滚动零重绘） ---------- */
+  .bg {
+    position: fixed; inset: 0; z-index: -1; overflow: hidden;
+    background: var(--page-grad);
+  }
+  .grid-overlay {
+    position: absolute; inset: 0;
+    background-image:
+      linear-gradient(var(--grid-line) 1px, transparent 1px),
+      linear-gradient(90deg, var(--grid-line) 1px, transparent 1px);
+    background-size: 52px 52px;
+    -webkit-mask-image: radial-gradient(ellipse 80% 65% at 50% 30%, #000 20%, transparent 78%);
+    mask-image: radial-gradient(ellipse 80% 65% at 50% 30%, #000 20%, transparent 78%);
+  }
+
+  /* ---------- 卡片：无 backdrop-filter，静态渐变 + 描边 + 阴影 ---------- */
+  .glass {
+    background: var(--glass-bg);
+    border: 1px solid var(--glass-border);
+    border-radius: 24px;
+    box-shadow: var(--glass-shadow);
+  }
+
+  .shell { max-width: 980px; margin: 0 auto; padding: 30px 20px 64px; display: flex; flex-direction: column; gap: 18px; }
+  .shell > * { animation: rise 0.55s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+  .shell > *:nth-child(2) { animation-delay: 0.05s; }
+  .shell > *:nth-child(3) { animation-delay: 0.1s; }
+  .shell > *:nth-child(4) { animation-delay: 0.15s; }
+  @keyframes rise { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+
+  /* ---------- 顶栏 ---------- */
+  .topbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 15px 20px; }
+  .brand { display: flex; align-items: center; gap: 13px; min-width: 0; }
+  .logo {
+    width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center; color: #fff; flex-shrink: 0;
+    background: var(--logo-bg);
+    border: 1px solid var(--logo-border);
+    box-shadow: var(--logo-shadow);
+  }
+  .logo svg { width: 24px; height: 24px; }
+  .brand-text h1 { font-size: 17px; font-weight: 650; letter-spacing: 0.01em; color: var(--text-strong); }
+  .brand-text p { font-size: 11.5px; color: var(--muted); margin-top: 1px; letter-spacing: 0.07em; }
+  .topbar-right { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+  .status-chip {
+    display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--muted);
+    padding: 7px 12px; border-radius: 999px; background: var(--chip-bg);
+    border: 1px solid var(--inset-border); white-space: nowrap;
+  }
+  .status-chip .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+
+  /* ---------- 主题切换开关 ---------- */
+  .theme-toggle {
+    position: relative; width: 68px; height: 34px; border-radius: 999px; padding: 0 8px;
+    display: inline-flex; align-items: center; justify-content: space-between; flex-shrink: 0;
+    border: 1px solid var(--inset-border); background: var(--inset-bg);
+    box-shadow: var(--toggle-shadow); cursor: pointer;
+    transition: border-color 0.2s, background 0.2s, box-shadow 0.2s;
+  }
+  .theme-toggle:hover { border-color: var(--accent-border); }
+  .theme-toggle:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .theme-toggle .tt-icon {
+    position: relative; z-index: 2; width: 18px; height: 18px; display: grid; place-items: center;
+    transition: color 0.25s, opacity 0.25s;
+  }
+  .theme-toggle .tt-icon svg { width: 15px; height: 15px; display: block; }
+  .tt-sun { color: var(--accent); opacity: 1; }
+  .tt-moon { color: var(--muted); opacity: 0.7; }
+  html[data-theme="dark"] .tt-sun { color: var(--muted); opacity: 0.7; }
+  html[data-theme="dark"] .tt-moon { color: #ffffff; opacity: 1; }
+  .tt-thumb {
+    position: absolute; z-index: 1; top: 3px; left: 3px; width: 26px; height: 26px; border-radius: 50%;
+    background: #ffffff;
+    box-shadow: 0 2px 6px rgba(15, 23, 42, 0.18), 0 0 0 1px rgba(37, 99, 235, 0.12);
+    transition: transform 0.28s cubic-bezier(0.32, 0.72, 0.28, 1), background 0.28s, box-shadow 0.28s;
+  }
+  html[data-theme="dark"] .tt-thumb {
+    transform: translateX(34px);
+    background: linear-gradient(145deg, #60a5fa, #2563eb);
+    box-shadow: 0 2px 8px rgba(29, 78, 216, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  }
+
+  /* ---------- 面板 ---------- */
+  .panel { padding: 22px 24px; }
+  .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+  .panel-head h2 { display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 600; letter-spacing: 0.02em; color: var(--text-strong); }
+  .step {
+    font-size: 10.5px; font-weight: 700; letter-spacing: 0.08em; color: var(--accent-ink);
+    padding: 3px 7px; border-radius: 8px; background: var(--accent-soft);
+    border: 1px solid var(--accent-border);
+  }
+  .hint { font-size: 11.5px; color: var(--muted); }
+
+  /* ---------- 上传区 ---------- */
+  .dropzone {
+    display: flex; flex-direction: column; align-items: center; gap: 13px; text-align: center;
+    padding: 30px 22px 28px; border-radius: 20px;
+    border: 1.5px dashed var(--drop-border);
+    background: var(--drop-bg);
+    transition: border-color 0.25s, background 0.25s, box-shadow 0.25s, transform 0.25s;
+    cursor: pointer; outline: none;
+  }
+  .dropzone:hover, .dropzone:focus-visible { border-color: var(--accent); background: var(--drop-hover-bg); }
+  .dropzone.dragover {
+    border-color: var(--accent); background: var(--accent-soft);
+    box-shadow: 0 0 0 4px var(--accent-soft);
+    transform: scale(1.006);
+  }
+  .dz-icon {
+    width: 56px; height: 56px; border-radius: 18px; display: grid; place-items: center; color: var(--dz-icon-fg);
+    background: var(--dz-icon-bg);
+    border: 1px solid var(--dz-icon-bd);
+    box-shadow: var(--dz-icon-shadow);
+  }
+  .dz-icon svg { width: 26px; height: 26px; }
+  .dz-copy { display: flex; flex-direction: column; gap: 3px; }
+  .dz-copy strong { font-size: 14.5px; font-weight: 600; letter-spacing: 0.01em; color: var(--text-strong); }
+  .dz-copy span { font-size: 12.5px; color: var(--muted); }
+  .dz-actions { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; margin-top: 2px; }
+
+  /* ---------- 按钮 ---------- */
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    padding: 10px 18px; border-radius: 14px; font-size: 13px; font-weight: 500;
+    color: var(--text); background: var(--btn-bg);
+    border: 1px solid var(--btn-border); cursor: pointer; text-decoration: none;
+    box-shadow: var(--btn-shadow);
+    transition: transform 0.18s, background 0.18s, border-color 0.18s, box-shadow 0.18s, opacity 0.18s;
+    font-family: inherit; white-space: nowrap; user-select: none;
+  }
+  .btn svg { width: 16px; height: 16px; flex-shrink: 0; }
+  .btn:hover { background: var(--btn-hover-bg); border-color: var(--btn-hover-border); transform: translateY(-1px); }
+  .btn:active { transform: translateY(0); }
+  .btn.ghost { background: var(--btn-bg); }
+  .btn.small { padding: 7px 12px; font-size: 12px; border-radius: 11px; }
+  .btn.primary {
+    padding: 13px 28px; font-size: 14.5px; font-weight: 650; letter-spacing: 0.03em; color: #fff;
+    background: var(--primary-grad);
+    border: 1px solid var(--primary-border);
+    box-shadow: var(--primary-shadow);
+  }
+  .btn.primary:hover { box-shadow: var(--primary-shadow-hover); }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; transform: none; box-shadow: none; }
+  .btn:focus-visible, .seg:focus-visible, .icon-btn:focus-visible, .link-btn:focus-visible, .dropzone:focus-visible {
+    outline: 2px solid var(--focus); outline-offset: 2px;
+  }
+
+  /* ---------- 文件列表 ---------- */
+  .file-panel { margin-top: 16px; }
+  .file-panel-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; font-size: 12px; color: var(--muted); }
+  .link-btn { background: none; border: 0; color: var(--accent); font-size: 12px; cursor: pointer; padding: 3px 2px; font-family: inherit; }
+  .link-btn:hover { color: var(--accent-ink); text-decoration: underline; }
+  .file-list { list-style: none; display: flex; flex-direction: column; gap: 8px; max-height: 250px; overflow-y: auto; padding-right: 4px; }
+  .file-list::-webkit-scrollbar, .result-list::-webkit-scrollbar { width: 6px; }
+  .file-list::-webkit-scrollbar-thumb, .result-list::-webkit-scrollbar-thumb { background: var(--scroll-thumb); border-radius: 99px; }
+  .file-list::-webkit-scrollbar-track, .result-list::-webkit-scrollbar-track { background: transparent; }
+  .file-row {
+    display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 14px;
+    background: var(--row-bg); border: 1px solid var(--row-border); box-shadow: var(--row-shadow);
+    transition: background 0.2s, border-color 0.2s;
+  }
+  .file-row:hover { border-color: var(--accent-border); }
+  .ext-badge {
+    width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center;
+    font-size: 9.5px; font-weight: 700; letter-spacing: 0.06em; flex-shrink: 0;
+    border: 1px solid transparent;
+  }
+  .ext-srt { color: var(--ext-srt-fg); background: var(--ext-srt-bg); border-color: var(--ext-srt-bd); }
+  .ext-vtt { color: var(--ext-vtt-fg); background: var(--ext-vtt-bg); border-color: var(--ext-vtt-bd); }
+  .ext-lrc { color: var(--ext-lrc-fg); background: var(--ext-lrc-bg); border-color: var(--ext-lrc-bd); }
+  .file-meta { min-width: 0; flex: 1; }
+  .file-name { font-size: 13px; font-weight: 500; color: var(--text-strong); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .file-sub { font-size: 11px; color: var(--muted); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .icon-btn {
+    width: 28px; height: 28px; border-radius: 9px; border: 1px solid transparent; background: transparent;
+    color: var(--muted); font-size: 17px; line-height: 1; cursor: pointer; flex-shrink: 0; transition: 0.18s;
+  }
+  .icon-btn:hover { background: var(--danger-bg); border-color: var(--danger-bd); color: var(--danger-ink); }
+
+  /* ---------- 设置 ---------- */
+  .settings-grid { display: grid; grid-template-columns: 1.15fr 1fr 1fr; gap: 18px; }
+  .field { min-width: 0; }
+  .field > label { display: block; font-size: 11.5px; color: var(--muted); margin-bottom: 8px; letter-spacing: 0.06em; }
+  .segmented {
+    display: flex; gap: 4px; padding: 4px; border-radius: 15px;
+    background: var(--inset-bg); border: 1px solid var(--inset-border);
+  }
+  .seg {
+    flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+    padding: 8px 6px; border: 0; border-radius: 11px; background: transparent; color: var(--muted);
+    font-family: inherit; font-size: 12.5px; cursor: pointer; transition: background 0.2s, color 0.2s, box-shadow 0.2s;
+    white-space: nowrap;
+  }
+  .seg span { line-height: 1.25; }
+  .seg small { font-size: 9.5px; opacity: 0.7; letter-spacing: 0.02em; }
+  .seg:hover { color: var(--text-strong); background: var(--seg-hover-bg); }
+  .seg.active {
+    color: var(--seg-active-text); background: var(--seg-active-bg);
+    box-shadow: var(--seg-active-shadow); font-weight: 600;
+  }
+  .seg.active small { opacity: 0.82; }
+
+  .direction-bar {
+    margin-top: 16px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+    padding: 11px 15px; border-radius: 14px; font-size: 13px;
+    background: var(--inset-bg); border: 1px solid var(--inset-border);
+    transition: border-color 0.2s, background 0.2s;
+  }
+  .dir-label { font-size: 10.5px; letter-spacing: 0.1em; color: var(--muted); text-transform: uppercase; }
+  .dir-value { font-weight: 600; letter-spacing: 0.01em; color: var(--text-strong); }
+  .dir-warn { color: var(--err); font-size: 12px; }
+  .direction-bar.invalid { border-color: var(--err-bd); background: var(--err-bg); }
+
+  /* ---------- 动作与进度 ---------- */
+  .action-panel { padding-bottom: 24px; }
+  .action-row { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+  .action-note { font-size: 12px; color: var(--muted); }
+  .progress-zone { margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--inset-border); }
+  .progress-head { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; font-size: 13px; margin-bottom: 10px; }
+  #progressLabel { font-weight: 500; color: var(--text-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #progressPct { font-variant-numeric: tabular-nums; color: var(--accent); font-weight: 650; flex-shrink: 0; }
+  .progress-track { height: 10px; border-radius: 999px; background: var(--track-bg); border: 1px solid var(--inset-border); overflow: hidden; }
+  .progress-fill {
+    position: relative; height: 100%; width: 0%; border-radius: 999px; overflow: hidden;
+    transition: width 0.3s ease;
+    background: var(--progress-grad);
+    box-shadow: 0 0 14px var(--progress-glow);
+  }
+  /* 流光只在翻译进行中运行，且只用 transform，交给合成器处理 */
+  .progress-fill::after {
+    content: ""; position: absolute; inset: 0; opacity: 0;
+    background: linear-gradient(100deg, transparent 25%, rgba(255, 255, 255, 0.42) 50%, transparent 75%);
+    transform: translateX(-100%);
+  }
+  .progress-fill.running::after { opacity: 1; animation: streak 1.5s linear infinite; }
+  @keyframes streak { to { transform: translateX(100%); } }
+  .progress-sub { margin-top: 10px; font-size: 12px; color: var(--muted); }
+
+  /* ---------- 结果 ---------- */
+  .results-zone { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--inset-border); }
+  .results-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
+  .results-head h3 { font-size: 13.5px; font-weight: 600; letter-spacing: 0.02em; color: var(--text-strong); }
+  .results-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  .result-list { list-style: none; display: flex; flex-direction: column; gap: 8px; max-height: 320px; overflow-y: auto; padding-right: 4px; }
+  .result-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 11px 13px; border-radius: 14px; background: var(--row-bg);
+    border: 1px solid var(--row-border); box-shadow: var(--row-shadow);
+  }
+  .result-info { min-width: 0; flex: 1; }
+  .result-orig { font-size: 13px; color: var(--text-strong); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .result-out { display: flex; align-items: center; gap: 6px; margin-top: 3px; font-size: 11.5px; color: var(--muted); min-width: 0; }
+  .result-out .arrow { color: var(--accent); flex-shrink: 0; }
+  .result-out .out-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .result-side { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+  .badge { font-size: 10.5px; padding: 4px 9px; border-radius: 999px; border: 1px solid transparent; white-space: nowrap; letter-spacing: 0.02em; }
+  .badge.ok { color: var(--ok-ink); background: var(--ok-bg); border-color: var(--ok-bd); }
+  .badge.warn { color: var(--warn-ink); background: var(--warn-bg); border-color: var(--warn-bd); }
+  .badge.muted { color: var(--muted); background: var(--muted-badge-bg); border-color: var(--inset-border); }
+  .output-path { margin-top: 12px; font-size: 11px; color: var(--muted); word-break: break-all; }
+
+  .foot { text-align: center; font-size: 11.5px; color: var(--foot); letter-spacing: 0.03em; padding-top: 2px; }
+
+  /* ---------- Toast ---------- */
+  .toast {
+    position: fixed; left: 50%; bottom: 28px; transform: translate(-50%, 18px); opacity: 0; pointer-events: none;
+    padding: 12px 20px; border-radius: 14px; font-size: 13px; color: var(--toast-text); max-width: min(84vw, 560px);
+    background: var(--toast-bg);
+    border: 1px solid var(--toast-border); box-shadow: var(--toast-shadow);
+    transition: opacity 0.3s, transform 0.3s; z-index: 60; text-align: center;
+  }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
+  .toast.ok { border-color: var(--ok-bd); }
+  .toast.warn { border-color: var(--warn-bd); }
+  .toast.error { border-color: var(--err-bd); }
+
+  .hidden { display: none !important; }
+
+  @media (max-width: 780px) {
+    .shell { padding: 18px 14px 44px; gap: 14px; }
+    .panel { padding: 18px; border-radius: 20px; }
+    .topbar { padding: 14px 16px; gap: 10px; }
+    .topbar-right { gap: 8px; }
+    .settings-grid { grid-template-columns: 1fr; gap: 14px; }
+    .action-row { flex-direction: column; align-items: stretch; }
+    .btn.primary { width: 100%; }
+    .action-note { text-align: center; }
+    .result-row { flex-direction: column; align-items: stretch; }
+    .result-side { justify-content: flex-end; }
+    .status-chip { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+  }
+</style>
+<script>
+  (function () {
+    var saved = null;
+    try { saved = localStorage.getItem("subtitle-gui-theme"); } catch (e) {}
+    var param = null;
+    try { param = new URLSearchParams(location.search).get("theme"); } catch (e) {}
+    var theme = (param === "dark" || param === "light") ? param : (saved === "dark" ? "dark" : "light");
+    document.documentElement.setAttribute("data-theme", theme);
+  })();
+</script>
+</head>
+<body>
+<div class="bg" aria-hidden="true">
+  <div class="grid-overlay"></div>
+</div>
+
+<main class="shell">
+  <header class="topbar glass">
+    <div class="brand">
+      <div class="logo" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 5h9"/><path d="M8.5 3v2"/>
+          <path d="M11.5 5c-.8 3.2-2.9 5.8-5.8 7.5"/>
+          <path d="M6 8.5c1 2.2 2.8 4 5 5"/>
+          <path d="M13 20l4-9 4 9"/><path d="M14.6 16.4h4.8"/>
+        </svg>
+      </div>
+      <div class="brand-text">
+        <h1>字幕翻译工作台</h1>
+        <p>Index-Translate · 批量字幕翻译</p>
+      </div>
+    </div>
+    <div class="topbar-right">
+      <div class="status-chip"><span class="dot"></span>本地运行 · 无需 API Key</div>
+      <button type="button" class="theme-toggle" id="themeToggle" role="switch" aria-checked="false" aria-label="切换浅色 / 深色主题" title="切换到深色主题">
+        <span class="tt-icon tt-sun" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 2v2"/><path d="M12 20v2"/><path d="M4.93 4.93l1.41 1.41"/><path d="M17.66 17.66l1.41 1.41"/>
+            <path d="M2 12h2"/><path d="M20 12h2"/><path d="M4.93 19.07l1.41-1.41"/><path d="M17.66 6.34l1.41-1.41"/>
+          </svg>
+        </span>
+        <span class="tt-icon tt-moon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>
+          </svg>
+        </span>
+        <span class="tt-thumb" aria-hidden="true"></span>
+      </button>
+    </div>
+  </header>
+
+  <section class="panel glass">
+    <div class="panel-head">
+      <h2><span class="step">01</span>添加字幕</h2>
+      <span class="hint">支持 .srt / .vtt / .lrc</span>
+    </div>
+    <div class="dropzone" id="dropzone" role="button" tabindex="0" aria-label="上传字幕文件或文件夹">
+      <div class="dz-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 16V4"/><path d="M7 9l5-5 5 5"/><path d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>
+        </svg>
+      </div>
+      <div class="dz-copy">
+        <strong>拖拽字幕文件或文件夹到这里</strong>
+        <span>也可以点击选择单个文件，或选择整个文件夹</span>
+      </div>
+      <div class="dz-actions">
+        <button type="button" class="btn ghost" id="pickFiles">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>
+          选择文件
+        </button>
+        <button type="button" class="btn ghost" id="pickDir">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+          选择文件夹
+        </button>
+      </div>
+    </div>
+    <input type="file" id="fileInput" multiple accept=".srt,.vtt,.lrc" hidden>
+    <input type="file" id="dirInput" webkitdirectory multiple hidden>
+
+    <div class="file-panel hidden" id="filePanel">
+      <div class="file-panel-head">
+        <span id="fileCount">已选择 0 个文件</span>
+        <button type="button" class="link-btn" id="clearFiles">清空列表</button>
+      </div>
+      <ul class="file-list" id="fileList"></ul>
+    </div>
+  </section>
+
+  <section class="panel glass">
+    <div class="panel-head">
+      <h2><span class="step">02</span>翻译设置</h2>
+      <span class="hint">中文输出自动转换为简体</span>
+    </div>
+    <div class="settings-grid">
+      <div class="field">
+        <label>翻译模型</label>
+        <div class="segmented" id="modelGroup" role="group" aria-label="翻译模型">
+          <button type="button" class="seg" data-value="2B"><span>2B</span><small>轻量极速</small></button>
+          <button type="button" class="seg active" data-value="9B" aria-pressed="true"><span>9B</span><small>均衡推荐</small></button>
+          <button type="button" class="seg" data-value="35B"><span>35B</span><small>旗舰质量</small></button>
+        </div>
+      </div>
+      <div class="field">
+        <label>源语言</label>
+        <div class="segmented" id="sourceGroup" role="group" aria-label="源语言">
+          <button type="button" class="seg active" data-value="auto" aria-pressed="true"><span>自动检测</span></button>
+          <button type="button" class="seg" data-value="zh"><span>简体中文</span></button>
+          <button type="button" class="seg" data-value="ja"><span>日本語</span></button>
+        </div>
+      </div>
+      <div class="field">
+        <label>目标语言</label>
+        <div class="segmented" id="targetGroup" role="group" aria-label="目标语言">
+          <button type="button" class="seg active" data-value="zh" aria-pressed="true"><span>简体中文</span></button>
+          <button type="button" class="seg" data-value="ja"><span>日本語</span></button>
+        </div>
+      </div>
+    </div>
+    <div class="direction-bar" id="directionBar">
+      <span class="dir-label">翻译方向</span>
+      <span class="dir-value" id="directionText">自动检测 → 简体中文（输出简体）</span>
+      <span class="dir-warn hidden" id="directionWarn">源语言与目标语言不能相同</span>
+    </div>
+  </section>
+
+  <section class="panel glass action-panel">
+    <div class="action-row">
+      <button type="button" class="btn primary" id="startBtn" disabled>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z"/></svg>
+        <span id="startLabel">开始翻译</span>
+      </button>
+      <span class="action-note" id="actionNote">选择字幕文件后即可开始</span>
+    </div>
+
+    <div class="progress-zone hidden" id="progressZone">
+      <div class="progress-head">
+        <span id="progressLabel">准备中…</span>
+        <span id="progressPct">0%</span>
+      </div>
+      <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
+      <div class="progress-sub" id="progressSub"></div>
+    </div>
+
+    <div class="results-zone hidden" id="resultsZone">
+      <div class="results-head">
+        <h3>翻译结果</h3>
+        <div class="results-actions">
+          <a class="btn ghost small hidden" id="zipBtn" href="#" download>下载全部 ZIP</a>
+          <button type="button" class="btn ghost small hidden" id="openBtn">打开输出文件夹</button>
+        </div>
+      </div>
+      <ul class="result-list" id="resultList"></ul>
+      <div class="output-path" id="outputPath"></div>
+    </div>
+  </section>
+
+  <footer class="foot">译文以 UTF-8 写入新文件，不覆盖原始字幕 · 文件仅在本机处理</footer>
+</main>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(function () {
+  "use strict";
+
+  /* ---------- 主题切换（浅色默认 / 深色保留，记忆用户选择） ---------- */
+  var THEME_KEY = "subtitle-gui-theme";
+  var themeToggle = $("#themeToggle");
+
+  function currentTheme() {
+    return document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light";
+  }
+
+  function applyTheme(theme, persist) {
+    theme = theme === "dark" ? "dark" : "light";
+    document.documentElement.setAttribute("data-theme", theme);
+    if (themeToggle) {
+      themeToggle.setAttribute("aria-checked", theme === "dark" ? "true" : "false");
+      themeToggle.title = theme === "dark" ? "切换到浅色主题" : "切换到深色主题";
+    }
+    if (persist) {
+      try { localStorage.setItem(THEME_KEY, theme); } catch (e) {}
+    }
+  }
+
+  if (themeToggle) {
+    themeToggle.addEventListener("click", function () {
+      applyTheme(currentTheme() === "dark" ? "light" : "dark", true);
+    });
+  }
+  applyTheme(currentTheme(), false);
+
+  var ALLOWED = [".srt", ".vtt", ".lrc"];
+  var state = {
+    files: new Map(),
+    model: "9B",
+    source: "auto",
+    target: "zh",
+    running: false,
+    job: null,
+    totalUnits: 0
+  };
+
+  function $(sel, root) { return (root || document).querySelector(sel); }
+  function $all(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
+
+  var dropzone = $("#dropzone");
+  var fileInput = $("#fileInput");
+  var dirInput = $("#dirInput");
+  var fileList = $("#fileList");
+  var filePanel = $("#filePanel");
+  var startBtn = $("#startBtn");
+  var progressZone = $("#progressZone");
+  var progressFill = $("#progressFill");
+  var progressPct = $("#progressPct");
+  var progressLabel = $("#progressLabel");
+  var progressSub = $("#progressSub");
+  var resultsZone = $("#resultsZone");
+  var resultList = $("#resultList");
+  var zipBtn = $("#zipBtn");
+  var openBtn = $("#openBtn");
+  var outputPath = $("#outputPath");
+  var toastEl = $("#toast");
+  var toastTimer = null;
+
+  function extOf(name) {
+    var i = name.lastIndexOf(".");
+    return i >= 0 ? name.slice(i).toLowerCase() : "";
+  }
+
+  function fmtSize(n) {
+    if (n < 1024) return n + " B";
+    if (n < 1048576) return (n / 1024).toFixed(1) + " KB";
+    return (n / 1048576).toFixed(2) + " MB";
+  }
+
+  function toast(msg, kind) {
+    toastEl.textContent = msg;
+    toastEl.className = "toast show " + (kind || "info");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { toastEl.classList.remove("show"); }, 3400);
+  }
+
+  function setSeg(groupId, value) {
+    $all(".seg", document.getElementById(groupId)).forEach(function (b) {
+      var on = b.dataset.value === value;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-pressed", on ? "true" : "false");
+    });
+  }
+
+  function currentDirection() {
+    if (state.source !== "auto" && state.source === state.target) return null;
+    return state.target === "ja" ? "zh-ja" : "ja-zh";
+  }
+
+  function updateDirection() {
+    var names = { auto: "自动检测", zh: "简体中文", ja: "日本語" };
+    var dir = currentDirection();
+    $("#directionText").textContent =
+      names[state.source] + " → " + names[state.target] +
+      (state.target === "zh" ? "（输出简体）" : "");
+    $("#directionWarn").classList.toggle("hidden", dir !== null);
+    $("#directionBar").classList.toggle("invalid", dir === null);
+    updateStart();
+  }
+
+  function updateStart() {
+    var dirOk = currentDirection() !== null;
+    var ok = !state.running && state.files.size > 0 && dirOk;
+    startBtn.disabled = !ok;
+    $("#startLabel").textContent = state.running ? "翻译中…" : "开始翻译";
+    var note;
+    if (state.running) note = "正在翻译，请稍候…";
+    else if (state.files.size === 0) note = "选择字幕文件后即可开始";
+    else if (!dirOk) note = "请调整源语言或目标语言";
+    else note = "已选择 " + state.files.size + " 个文件 · 模型 " + state.model;
+    $("#actionNote").textContent = note;
+  }
+
+  function addFile(file, path) {
+    var ext = extOf(file.name);
+    if (ALLOWED.indexOf(ext) < 0) return false;
+    if (!path) path = file.webkitRelativePath || file.name;
+    path = String(path).replace(/\\/g, "/");
+    state.files.set(path, { file: file, path: path, size: file.size });
+    return true;
+  }
+
+  function addFileList(list) {
+    var added = 0, skipped = 0;
+    for (var i = 0; i < list.length; i++) {
+      var f = list[i];
+      if (addFile(f, f.webkitRelativePath || f.name)) added++;
+      else skipped++;
+    }
+    if (skipped) toast("已忽略 " + skipped + " 个不支持的文件", "warn");
+    renderFiles();
+  }
+
+  function renderFiles() {
+    var entries = Array.from(state.files.values()).sort(function (a, b) {
+      return a.path.localeCompare(b.path);
+    });
+    fileList.innerHTML = "";
+    filePanel.classList.toggle("hidden", entries.length === 0);
+    $("#fileCount").textContent = "已选择 " + entries.length + " 个文件";
+
+    entries.forEach(function (item) {
+      var li = document.createElement("li");
+      li.className = "file-row";
+
+      var ext = extOf(item.path).slice(1) || "sub";
+      var badge = document.createElement("span");
+      badge.className = "ext-badge ext-" + ext;
+      badge.textContent = ext.toUpperCase();
+
+      var meta = document.createElement("div");
+      meta.className = "file-meta";
+      var nameEl = document.createElement("div");
+      nameEl.className = "file-name";
+      nameEl.textContent = item.path.split("/").pop();
+      nameEl.title = item.path;
+      var subEl = document.createElement("div");
+      subEl.className = "file-sub";
+      var hasDir = item.path.indexOf("/") >= 0;
+      subEl.textContent = (hasDir ? item.path + " · " : "") + fmtSize(item.size);
+      meta.appendChild(nameEl);
+      meta.appendChild(subEl);
+
+      var rm = document.createElement("button");
+      rm.type = "button";
+      rm.className = "icon-btn";
+      rm.textContent = "×";
+      rm.title = "移除";
+      rm.setAttribute("aria-label", "移除 " + item.path);
+      rm.addEventListener("click", function () {
+        state.files.delete(item.path);
+        renderFiles();
+      });
+
+      li.appendChild(badge);
+      li.appendChild(meta);
+      li.appendChild(rm);
+      fileList.appendChild(li);
+    });
+
+    updateStart();
+  }
+
+  function toBase64(buf) {
+    var bytes = new Uint8Array(buf);
+    var chunk = 0x8000;
+    var bin = "";
+    for (var i = 0; i < bytes.length; i += chunk) {
+      bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+    }
+    return btoa(bin);
+  }
+
+  function setProgress(pct, label, sub) {
+    pct = Math.max(0, Math.min(100, Math.round(pct)));
+    progressFill.style.width = pct + "%";
+    progressPct.textContent = pct + "%";
+    if (label !== undefined) progressLabel.textContent = label;
+    if (sub !== undefined) progressSub.textContent = sub;
+  }
+
+  function appendResult(r) {
+    var li = document.createElement("li");
+    li.className = "result-row";
+
+    var info = document.createElement("div");
+    info.className = "result-info";
+    var orig = document.createElement("div");
+    orig.className = "result-orig";
+    orig.textContent = r.path;
+    orig.title = r.path;
+    var out = document.createElement("div");
+    out.className = "result-out";
+    var arrow = document.createElement("span");
+    arrow.className = "arrow";
+    arrow.textContent = "→";
+    var outName = document.createElement("span");
+    outName.className = "out-name";
+    outName.textContent = r.output_name || (r.note || "未生成（无可翻译文本）");
+    outName.title = outName.textContent;
+    out.appendChild(arrow);
+    out.appendChild(outName);
+    info.appendChild(orig);
+    info.appendChild(out);
+
+    var side = document.createElement("div");
+    side.className = "result-side";
+    var badge = document.createElement("span");
+    if (!r.output_name) {
+      badge.className = "badge muted";
+      badge.textContent = "跳过";
+    } else if (r.failed > 0) {
+      badge.className = "badge warn";
+      badge.textContent = "部分失败 " + r.failed;
+    } else {
+      badge.className = "badge ok";
+      badge.textContent = "完成";
+    }
+    side.appendChild(badge);
+
+    if (r.output_name && r.url) {
+      var a = document.createElement("a");
+      a.className = "btn ghost small";
+      a.href = r.url;
+      a.textContent = "下载";
+      a.setAttribute("download", "");
+      side.appendChild(a);
+    }
+
+    li.appendChild(info);
+    li.appendChild(side);
+    resultList.appendChild(li);
+    resultsZone.classList.remove("hidden");
+  }
+
+  function handleEvent(ev) {
+    if (ev.type === "plan") {
+      state.job = ev.job || state.job;
+      state.totalUnits = ev.total_units || 0;
+      setProgress(0, "准备翻译…", "共 " + ev.total_files + " 个文件 · " + state.totalUnits + " 个字幕块");
+    } else if (ev.type === "file_start") {
+      progressLabel.textContent = "正在翻译 " + ev.path;
+    } else if (ev.type === "progress") {
+      var total = ev.total_units || 0;
+      var pct = total > 0 ? ev.done_units / total * 100 : 100;
+      setProgress(pct, progressLabel.textContent, "已完成 " + ev.done_units + " / " + total + " 个字幕块");
+    } else if (ev.type === "file_done") {
+      if (ev.result) appendResult(ev.result);
+    } else if (ev.type === "done") {
+      state.job = ev.job || state.job;
+      setProgress(100, "翻译完成",
+        "输出 " + ev.output_files + " 个文件 · 失败块 " + ev.failed_units +
+        " · API 请求 " + ev.requests + " 次" +
+        (ev.cache_hits ? " · 缓存命中 " + ev.cache_hits : ""));
+      zipBtn.href = ev.zip_url;
+      zipBtn.classList.toggle("hidden", !ev.output_files);
+      openBtn.classList.remove("hidden");
+      outputPath.textContent = "输出目录：" + ev.output_dir;
+      resultsZone.classList.remove("hidden");
+      toast(ev.failed_units ? "翻译完成，但有部分字幕块失败，已保留原文" : "翻译完成", ev.failed_units ? "warn" : "ok");
+    } else if (ev.type === "error") {
+      toast(ev.message || "翻译出错", "error");
+      setProgress(0, "翻译出错", ev.message || "");
+    }
+  }
+
+  async function startTranslate() {
+    var direction = currentDirection();
+    if (!direction || state.files.size === 0 || state.running) return;
+
+    state.running = true;
+    updateStart();
+
+    resultList.innerHTML = "";
+    outputPath.textContent = "";
+    resultsZone.classList.add("hidden");
+    zipBtn.classList.add("hidden");
+    openBtn.classList.add("hidden");
+    zipBtn.href = "#";
+    progressZone.classList.remove("hidden");
+    progressFill.classList.add("running");
+    setProgress(0, "准备中…", "正在读取文件…");
+
+    try {
+      var payloadFiles = [];
+      var items = Array.from(state.files.values());
+      for (var i = 0; i < items.length; i++) {
+        var buf = await items[i].file.arrayBuffer();
+        payloadFiles.push({ path: items[i].path, data: toBase64(buf) });
+      }
+
+      var resp = await fetch("/api/translate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          files: payloadFiles,
+          model: state.model,
+          source: state.source,
+          target: state.target
+        })
+      });
+
+      if (!resp.ok || !resp.body) {
+        var msg = "请求失败（HTTP " + resp.status + "）";
+        try { var j = await resp.json(); if (j && j.error) msg = j.error; } catch (_) {}
+        throw new Error(msg);
+      }
+
+      var reader = resp.body.getReader();
+      var decoder = new TextDecoder();
+      var remain = "";
+      while (true) {
+        var chunk = await reader.read();
+        if (chunk.done) break;
+        remain += decoder.decode(chunk.value, { stream: true });
+        var lines = remain.split("\n");
+        remain = lines.pop();
+        for (var k = 0; k < lines.length; k++) {
+          if (lines[k].trim()) handleEvent(JSON.parse(lines[k]));
+        }
+      }
+      remain += decoder.decode();
+      if (remain.trim()) handleEvent(JSON.parse(remain));
+    } catch (err) {
+      toast(err && err.message ? err.message : "翻译失败", "error");
+      setProgress(0, "翻译失败", (err && err.message) || "");
+    } finally {
+      state.running = false;
+      progressFill.classList.remove("running");
+      updateStart();
+    }
+  }
+
+  /* ---------- 事件绑定 ---------- */
+  $("#modelGroup").addEventListener("click", function (e) {
+    var b = e.target.closest(".seg");
+    if (!b || state.running) return;
+    state.model = b.dataset.value;
+    setSeg("modelGroup", state.model);
+    updateStart();
+  });
+
+  $("#sourceGroup").addEventListener("click", function (e) {
+    var b = e.target.closest(".seg");
+    if (!b || state.running) return;
+    state.source = b.dataset.value;
+    setSeg("sourceGroup", state.source);
+    updateDirection();
+  });
+
+  $("#targetGroup").addEventListener("click", function (e) {
+    var b = e.target.closest(".seg");
+    if (!b || state.running) return;
+    state.target = b.dataset.value;
+    setSeg("targetGroup", state.target);
+    updateDirection();
+  });
+
+  $("#pickFiles").addEventListener("click", function (e) {
+    e.stopPropagation();
+    fileInput.click();
+  });
+  $("#pickDir").addEventListener("click", function (e) {
+    e.stopPropagation();
+    dirInput.click();
+  });
+
+  fileInput.addEventListener("change", function () {
+    if (fileInput.files && fileInput.files.length) addFileList(fileInput.files);
+    fileInput.value = "";
+  });
+  dirInput.addEventListener("change", function () {
+    if (dirInput.files && dirInput.files.length) addFileList(dirInput.files);
+    dirInput.value = "";
+  });
+
+  dropzone.addEventListener("click", function (e) {
+    if (e.target.closest("button")) return;
+    fileInput.click();
+  });
+  dropzone.addEventListener("keydown", function (e) {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      fileInput.click();
+    }
+  });
+
+  $("#clearFiles").addEventListener("click", function () {
+    state.files.clear();
+    renderFiles();
+  });
+
+  $("#startBtn").addEventListener("click", startTranslate);
+
+  openBtn.addEventListener("click", async function () {
+    if (!state.job) return;
+    try {
+      var r = await fetch("/api/open-output", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ job: state.job })
+      });
+      var j = await r.json();
+      if (!r.ok || !j.ok) throw new Error((j && j.error) || "无法打开文件夹");
+      toast("已打开输出文件夹", "ok");
+    } catch (e) {
+      toast(e.message || "无法打开文件夹", "error");
+    }
+  });
+
+  /* ---------- 拖拽（支持文件夹递归） ---------- */
+  function walkEntry(entry, prefix) {
+    var full = prefix + entry.name;
+    if (entry.isFile) {
+      return new Promise(function (resolve) {
+        entry.file(function (file) {
+          var added = addFile(file, full) ? 1 : 0;
+          resolve({ added: added, skipped: added ? 0 : 1 });
+        }, function () { resolve({ added: 0, skipped: 1 }); });
+      });
+    }
+    if (entry.isDirectory) {
+      var reader = entry.createReader();
+      var added = 0, skipped = 0;
+      function readBatch() {
+        return new Promise(function (resolve) { reader.readEntries(resolve, function () { resolve([]); }); });
+      }
+      function next() {
+        return readBatch().then(function (batch) {
+          if (!batch.length) return { added: added, skipped: skipped };
+          return batch.reduce(function (p, child) {
+            return p.then(function () {
+              return walkEntry(child, full + "/").then(function (r) {
+                added += r.added; skipped += r.skipped;
+              });
+            });
+          }, Promise.resolve()).then(next);
+        });
+      }
+      return next();
+    }
+    return Promise.resolve({ added: 0, skipped: 0 });
+  }
+
+  function handleDrop(e) {
+    e.preventDefault();
+    dropzone.classList.remove("dragover");
+    var dt = e.dataTransfer;
+    if (!dt) return;
+    var items = dt.items;
+    if (items && items.length && items[0].webkitGetAsEntry) {
+      var entries = [];
+      for (var i = 0; i < items.length; i++) {
+        var en = items[i].webkitGetAsEntry();
+        if (en) entries.push(en);
+      }
+      var added = 0, skipped = 0;
+      entries.reduce(function (p, en) {
+        return p.then(function () {
+          return walkEntry(en, "").then(function (r) { added += r.added; skipped += r.skipped; });
+        });
+      }, Promise.resolve()).then(function () {
+        if (skipped) toast("已忽略 " + skipped + " 个不支持的文件", "warn");
+        renderFiles();
+      });
+    } else if (dt.files && dt.files.length) {
+      addFileList(dt.files);
+    }
+  }
+
+  dropzone.addEventListener("dragover", function (e) {
+    e.preventDefault();
+    dropzone.classList.add("dragover");
+  });
+  dropzone.addEventListener("dragleave", function (e) {
+    if (!dropzone.contains(e.relatedTarget)) dropzone.classList.remove("dragover");
+  });
+  dropzone.addEventListener("drop", handleDrop);
+  window.addEventListener("dragover", function (e) { e.preventDefault(); });
+  window.addEventListener("drop", function (e) { e.preventDefault(); });
+
+  updateDirection();
+})();
+</script>
+</body>
+</html>
