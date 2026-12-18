@@ -669,8 +669,8 @@
       <div class="field">
         <label>翻译偏向</label>
         <div class="segmented" id="biasGroup" role="group" aria-label="翻译偏向">
-          <button type="button" class="seg active" data-value="standard" aria-pressed="true"><span>标准</span><small>默认字幕</small></button>
-          <button type="button" class="seg" data-value="asmr"><span>ASMR / 成人向</span><small>亲密语气与拟声</small></button>
+          <button type="button" class="seg" data-value="standard"><span>标准</span><small>默认字幕</small></button>
+          <button type="button" class="seg active" data-value="asmr" aria-pressed="true"><span>ASMR / 成人向</span><small>默认 · 亲密语气与拟声</small></button>
           <button type="button" class="seg" data-value="faithful"><span>忠实直译</span><small>保留原文细节</small></button>
           <button type="button" class="seg" data-value="natural"><span>自然口语</span><small>流畅意译</small></button>
         </div>
@@ -753,7 +753,7 @@
     model: "9B",
     source: "auto",
     target: "zh",
-    bias: "standard",
+    bias: "asmr",
     instruction: "",
     running: false,
     job: null,

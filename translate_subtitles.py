@@ -546,7 +546,7 @@ def parse_glossary_terms(glossary_input: str) -> List[str]:
 # ---------------------------------------------------------------------------
 # Prompt 与 API
 # ---------------------------------------------------------------------------
-def build_prompt(text: str, direction: str, cfg: Config) -> str:
+def build_prompt(text: str, direction: str, cfg: Config, context: str = "") -> str:
     if direction == DIR_ZH_JA:
         head = "请将以下简体中文字幕文本翻译为自然、口语化的日语。"
         rules = [
@@ -576,7 +576,14 @@ def build_prompt(text: str, direction: str, cfg: Config) -> str:
         rules.append("专名/术语必须按以下对照翻译：" + "、".join(terms))
 
     rule_text = "\n".join(f"{i + 1}. {r}" for i, r in enumerate(rules))
-    return f"{head}\n\n【翻译要求】\n{rule_text}\n\n【源文】\n{text}\n\n只输出译文。"
+
+    ctx_block = ""
+    if context.strip():
+        ctx_block = (
+            "\n\n【上文语境】（仅用于判断省略主语、指代、语气与动作衔接，"
+            "不要翻译它、也不要把它加入译文）\n" + context.strip() + "\n"
+        )
+    return f"{head}\n\n【翻译要求】\n{rule_text}{ctx_block}\n【源文】\n{text}\n\n只输出译文。"
 
 
 def strip_think(text: str) -> str:
@@ -701,8 +708,10 @@ def api_translate_raw(prompt: str, cfg: Config, stats: Dict[str, int]) -> str:
     raise ApiError(last_err or "未知错误", status)
 
 
-def api_translate(text: str, direction: str, cfg: Config, stats: Dict[str, int]) -> str:
-    prompt = build_prompt(text, direction, cfg)
+def api_translate(
+    text: str, direction: str, cfg: Config, stats: Dict[str, int], context: str = ""
+) -> str:
+    prompt = build_prompt(text, direction, cfg, context)
     return api_translate_raw(prompt, cfg, stats)
 
 
@@ -729,14 +738,19 @@ def _cache_set(cache: Dict[str, str], key: str, value: str) -> None:
 
 
 def _translate_masked(
-    text: str, direction: str, cfg: Config, cache: Dict[str, str], stats: Dict[str, int]
+    text: str,
+    direction: str,
+    cfg: Config,
+    cache: Dict[str, str],
+    stats: Dict[str, int],
+    context: str = "",
 ) -> str:
     text = calm_repeats(text)
     masked, mapping = protect_markup(text)
     key = _cache_key(cfg, direction, masked)
     translated = _cache_get(cache, key, stats)
     if translated is None:
-        translated = api_translate(masked, direction, cfg, stats)
+        translated = api_translate(masked, direction, cfg, stats, context)
         _cache_set(cache, key, translated)
     return restore_markup(translated, mapping).strip()
 
@@ -776,6 +790,7 @@ def build_batch_prompt(items: List[str], direction: str, cfg: Config) -> str:
         "不要合并或拆分条目；每个 [编号] 后只写对应那一句的译文。",
         "原文中的占位符（形如 ⟦T0⟧）必须原样保留，不要翻译、改写或删除。",
         "保留字幕的简洁风格、语气与标点。",
+        "这些是按顺序出现的连续对白，请当作同一段对话翻译：结合前后条目的语境判断省略的主语、指代和语气，保证语句之间衔接自然、前后一致、通顺连贯。",
     ]
     if direction == DIR_JA_ZH:
         rules.append("译文必须使用中国大陆规范的简体中文，严禁出现繁体字。")
@@ -930,7 +945,12 @@ def translate_batch(
 
 
 def _translate_line(
-    text: str, direction: str, cfg: Config, cache: Dict[str, str], stats: Dict[str, int]
+    text: str,
+    direction: str,
+    cfg: Config,
+    cache: Dict[str, str],
+    stats: Dict[str, int],
+    context: str = "",
 ) -> str:
     """翻译单行文本：病态重复先压缩；过长则按句子切段；失败时二分降级重试。"""
     cleaned = calm_repeats(text)
@@ -938,32 +958,38 @@ def _translate_line(
         pieces = split_text(cleaned, CHUNK_CHARS)
         if len(pieces) > 1:
             return "".join(
-                _translate_masked(piece, direction, cfg, cache, stats) for piece in pieces
+                _translate_masked(piece, direction, cfg, cache, stats, context)
+                for piece in pieces
             )
     try:
-        return _translate_masked(cleaned, direction, cfg, cache, stats)
+        return _translate_masked(cleaned, direction, cfg, cache, stats, context)
     except Exception:
         # 整句被网关超时/拒绝时，切成更小的段再试，避免同一长请求反复 504
         if len(cleaned) > 24:
             pieces = split_text(cleaned, max(24, (len(cleaned) + 1) // 2))
             if len(pieces) > 1:
                 return "".join(
-                    _translate_masked(piece, direction, cfg, cache, stats)
+                    _translate_masked(piece, direction, cfg, cache, stats, context)
                     for piece in pieces
                 )
         raise
 
 
 def translate_block_text(
-    text: str, direction: str, cfg: Config, cache: Dict[str, str], stats: Dict[str, int]
+    text: str,
+    direction: str,
+    cfg: Config,
+    cache: Dict[str, str],
+    stats: Dict[str, int],
+    context: str = "",
 ) -> str:
     """翻译一个字幕块。多行块优先整块翻译；行数不一致时回退逐行，保证行结构。"""
     src_lines = text.split("\n")
     if len(src_lines) == 1:
-        return _translate_line(text, direction, cfg, cache, stats)
+        return _translate_line(text, direction, cfg, cache, stats, context)
 
     try:
-        whole = _translate_masked(text, direction, cfg, cache, stats)
+        whole = _translate_masked(text, direction, cfg, cache, stats, context)
         if len(whole.split("\n")) == len(src_lines):
             return whole
     except Exception:
@@ -974,7 +1000,7 @@ def translate_block_text(
         if not line.strip():
             out.append(line)
         else:
-            out.append(_translate_line(line, direction, cfg, cache, stats))
+            out.append(_translate_line(line, direction, cfg, cache, stats, context))
     return "\n".join(out)
 
 
@@ -999,11 +1025,16 @@ def translate_units(
 
     groups: Dict[str, List[Unit]] = {}
     order: List[str] = []
+    prev_of_text: Dict[str, str] = {}
+    prev_text = ""
     for u in units:
         if u.text not in groups:
             groups[u.text] = []
             order.append(u.text)
+            # 记录每个「去重后文本」首次出现时的前一句，作为翻译时的语境提示
+            prev_of_text[u.text] = prev_text
         groups[u.text].append(u)
+        prev_text = u.text
 
     def report(text: str, tr: Optional[str], first_uid: int = 0, err: str = "") -> None:
         nonlocal failed, done
@@ -1075,7 +1106,9 @@ def translate_units(
             return
         text = texts[0]
         try:
-            tr = translate_block_text(text, direction, cfg, cache, stats)
+            tr = translate_block_text(
+                text, direction, cfg, cache, stats, context=prev_of_text.get(text, "")
+            )
             if not tr.strip():
                 raise RuntimeError("空译文")
             report(text, tr)
