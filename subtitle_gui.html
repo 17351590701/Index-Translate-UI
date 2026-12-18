@@ -640,8 +640,8 @@
         <label>翻译模型</label>
         <div class="segmented" id="modelGroup" role="group" aria-label="翻译模型">
           <button type="button" class="seg" data-value="2B"><span>2B</span><small>轻量极速</small></button>
-          <button type="button" class="seg active" data-value="9B" aria-pressed="true"><span>9B</span><small>均衡推荐</small></button>
-          <button type="button" class="seg" data-value="35B"><span>35B</span><small>旗舰质量</small></button>
+          <button type="button" class="seg" data-value="9B"><span>9B</span><small>均衡推荐</small></button>
+          <button type="button" class="seg active" data-value="35B" aria-pressed="true"><span>35B</span><small>旗舰质量</small></button>
         </div>
       </div>
       <div class="field">
@@ -750,7 +750,7 @@
 
   var state = {
     files: new Map(),
-    model: "9B",
+    model: "35B",
     source: "auto",
     target: "zh",
     bias: "asmr",
@@ -985,7 +985,17 @@
 
     li.appendChild(info);
     li.appendChild(side);
-    resultList.appendChild(li);
+    // 多文件并发时完成顺序可能乱序，按 index 插入以保持与选择顺序一致
+    li.setAttribute("data-index", String(r.index));
+    var next = null;
+    for (var i = 0; i < resultList.children.length; i++) {
+      var child = resultList.children[i];
+      if (Number(child.getAttribute("data-index")) > r.index) {
+        next = child;
+        break;
+      }
+    }
+    resultList.insertBefore(li, next);
     resultsZone.classList.remove("hidden");
   }
 

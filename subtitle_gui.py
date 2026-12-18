@@ -26,6 +26,7 @@ import threading
 import time
 import uuid
 import webbrowser
+from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlsplit
@@ -41,6 +42,10 @@ MODEL_MAP = {
     "9B": "Index-Translate-9B",
     "35B": "Index-Translate-35B-A3B",
 }
+DEFAULT_MODEL_KEY = "35B"
+SINGLE_FILE_WORKERS = 8   # 单文件时的并发请求数
+MAX_FILE_WORKERS = 4      # 多文件时同时处理的文件数
+REQUEST_BUDGET = 20       # 全局并发请求上限（文件并发 × 单文件并发）
 BIAS_PRESETS = {
     "standard": "",
     "asmr": (
@@ -181,11 +186,11 @@ def run_job(
         model=MODEL_MAP[model_key],
         max_retries=4,
         retry_base_delay=2.0,
-        timeout=120,
-        request_delay=0.05,
-        workers=6,
-        batch_size=10,
-        batch_max_chars=420,
+        timeout=180,
+        request_delay=0.03,
+        workers=SINGLE_FILE_WORKERS,
+        batch_size=14,
+        batch_max_chars=700,
         instruction=instruction,
     )
     if cache is None:
@@ -253,13 +258,37 @@ def run_job(
         ],
     })
 
-    results: list[dict] = []
+    # 多个文件时并发处理文件：小文件不会互相排队等待，
+    # 总并发请求数控制在大约 12 个，避免触发服务端限流。
+    translatable = sum(1 for p in parsed if p["units"] and not p["error"])
+    file_workers = 1
+    if translatable > 1:
+        file_workers = min(MAX_FILE_WORKERS, translatable)
+        cfg.workers = max(4, REQUEST_BUDGET // file_workers)
+
+    results: list[dict | None] = [None] * len(parsed)
     done_units = 0
+    progress_lock = threading.Lock()
     cancel = threading.Event()
 
-    for idx, p in enumerate(parsed):
+    # 缓存落盘节流：文件夹批量时不必每个文件都全量重写一次 JSON
+    flush_state = {"files": 0, "at": time.monotonic()}
+    flush_lock = threading.Lock()
+
+    def maybe_flush_cache(force: bool = False) -> None:
+        with flush_lock:
+            flush_state["files"] += 1
+            now = time.monotonic()
+            if not force and flush_state["files"] < 10 and now - flush_state["at"] < 5.0:
+                return
+            flush_state["files"] = 0
+            flush_state["at"] = now
+        merge_shared_cache(cache)
+
+    def process_one(idx: int, p: dict) -> None:
+        nonlocal done_units
         if cancel.is_set():
-            break
+            return
         emit({"type": "file_start", "index": idx, "path": p["path"]})
 
         if p["error"] or not p["units"]:
@@ -273,20 +302,22 @@ def run_job(
                 "encoding": p["encoding"],
                 "note": p["error"] or "未发现可翻译文本",
             }
-            results.append(result)
+            results[idx] = result
             emit({"type": "file_done", "index": idx, "result": result})
-            continue
+            return
 
         def on_progress(_done_in_file, _total_in_file, _uid, _ok, file_idx=idx):
             nonlocal done_units
             if cancel.is_set():
                 return
-            done_units += 1
+            with progress_lock:
+                done_units += 1
+                current = done_units
             try:
                 emit({
                     "type": "progress",
                     "file_index": file_idx,
-                    "done_units": done_units,
+                    "done_units": current,
                     "total_units": total_units,
                 })
             except ClientGone:
@@ -315,7 +346,6 @@ def run_job(
         dest = src.with_name(f"{src.stem}.{suffix}{src.suffix}")
         # newline="" 原样写入，避免 Windows 文本模式把 \r\n 写成 \r\r\n
         core.write_text_exact(dest, content)
-        merge_shared_cache(cache)
 
         result = {
             "index": idx,
@@ -328,13 +358,24 @@ def run_job(
             "note": "",
             "dest": str(dest),
         }
-        results.append(result)
+        results[idx] = result
         emit({
             "type": "file_done",
             "index": idx,
             "result": {k: v for k, v in result.items() if k != "dest"},
         })
+        maybe_flush_cache()
 
+    if file_workers == 1:
+        for idx, p in enumerate(parsed):
+            if cancel.is_set():
+                break
+            process_one(idx, p)
+    else:
+        with ThreadPoolExecutor(max_workers=file_workers, thread_name_prefix="gfile") as pool:
+            list(pool.map(lambda item: process_one(*item), list(enumerate(parsed))))
+
+    results = [r for r in results if r is not None]
     merge_shared_cache(cache)
     output_dirs: list[str] = []
     for r in results:
@@ -380,7 +421,7 @@ def handle_translate(handler: "Handler") -> None:
         if not isinstance(payload, dict):
             raise ValueError("请求格式错误")
 
-        model_key = str(payload.get("model") or "9B").upper()
+        model_key = str(payload.get("model") or DEFAULT_MODEL_KEY).upper()
         if model_key not in MODEL_MAP:
             raise ValueError("不支持的模型")
         direction = resolve_direction(payload.get("source"), payload.get("target"))
@@ -452,10 +493,14 @@ def handle_download(handler: "Handler", qs: dict) -> None:
     except ValueError:
         file_idx = -1
     job = JOBS.get(job_id)
-    if not job or not (0 <= file_idx < len(job["results"])):
+    if not job:
         handler._send_json(404, {"error": "文件不存在或任务已过期"})
         return
-    result = job["results"][file_idx]
+    # 并发处理后 results 可能少掉未完成的文件，按 index 字段查找而不是按下标
+    result = next((r for r in job["results"] if r.get("index") == file_idx), None)
+    if result is None:
+        handler._send_json(404, {"error": "文件不存在或任务已过期"})
+        return
     dest = Path(result.get("dest") or "")
     if not result.get("output_name") or not dest.is_file():
         handler._send_json(404, {"error": "文件不存在"})
