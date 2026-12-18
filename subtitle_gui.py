@@ -3,10 +3,11 @@
 """字幕翻译工作台 —— 本地 Web 图形界面。
 
 基于 translate_subtitles.py 的解析与翻译能力，提供：
-  * 点击 / 拖拽上传字幕文件或整个文件夹
+  * 点击调用系统原生选择框选择字幕文件或整个文件夹
   * 模型选择：2B（轻量极速）/ 9B（均衡推荐）/ 35B（旗舰质量）
   * 源语言（自动检测 / 简体中文 / 日本語）与目标语言选择
-  * 流式进度、逐文件结果、单文件下载、ZIP 打包下载、打开输出目录
+  * 流式进度、逐文件结果、单文件下载、打开输出目录
+  * 译文直接写入原字幕所在目录
 
 运行：
   python subtitle_gui.py            # 自动寻找端口并打开浏览器
@@ -16,11 +17,8 @@
 from __future__ import annotations
 
 import argparse
-import base64
-import io
 import json
 import os
-import re
 import socket
 import subprocess
 import sys
@@ -28,9 +26,8 @@ import threading
 import time
 import uuid
 import webbrowser
-import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from urllib.parse import parse_qs, quote, urlsplit
 
 APP_DIR = Path(__file__).resolve().parent
@@ -44,14 +41,44 @@ MODEL_MAP = {
     "9B": "Index-Translate-9B",
     "35B": "Index-Translate-35B-A3B",
 }
+BIAS_PRESETS = {
+    "standard": "",
+    "asmr": (
+        "本字幕为成人向 ASMR 内容，请在保持自然口语的前提下忠实表达原文的亲密语气、"
+        "情欲暗示、喘息与拟声等声音描写，不要回避、弱化或删减原文语义；"
+        "拟声词、语气词用目标语言的自然表达，角色称呼与专有名词保持前后一致。"
+    ),
+    "faithful": "请忠实直译，尽量保留原文的语序、省略、语气与细节，不擅自增删或意译。",
+    "natural": "请以自然流畅的口语意译，符合目标语言表达习惯，保留人物语气、情绪和字幕的简洁风格。",
+}
 ALLOWED_EXTS = {".srt", ".vtt", ".lrc"}
-OUTPUT_ROOT = APP_DIR / "outputs"
+CACHE_FILE = APP_DIR / "outputs" / ".cache" / "translations.json"
 JOBS: dict[str, dict] = {}
 JOBS_LOCK = threading.Lock()
+CACHE_LOCK = threading.Lock()
+PICK_LOCK = threading.Lock()
 MAX_FILES = 300
 MAX_FILE_BYTES = 20 * 1024 * 1024
 MAX_TOTAL_BYTES = 200 * 1024 * 1024
 HTML_FILE = APP_DIR / "subtitle_gui.html"
+
+
+def merge_shared_cache(local_cache: dict[str, str]) -> None:
+    """把本次任务新增的译文合并进共享缓存并原子落盘（支持中断续跑）。"""
+    if not local_cache:
+        return
+    with CACHE_LOCK:
+        try:
+            existing = core.load_cache(str(CACHE_FILE))
+            changed = False
+            for k, v in local_cache.items():
+                if existing.get(k) != v:
+                    existing[k] = v
+                    changed = True
+            if changed:
+                core.save_cache(str(CACHE_FILE), existing)
+        except Exception as e:  # 缓存失败不影响主流程
+            print(f"[gui] 缓存保存失败: {e}", file=sys.stderr)
 
 
 class ClientGone(Exception):
@@ -89,34 +116,55 @@ def resolve_direction(source: object, target: object) -> str:
     return core.DIR_ZH_JA if t == "ja" else core.DIR_JA_ZH
 
 
-_BAD_CHARS = re.compile(r'[<>:"|?*\x00-\x1f]')
+def _collect_subtitles(root: Path) -> list[Path]:
+    files: list[Path] = []
+    for p in root.rglob("*"):
+        if not p.is_file() or p.suffix.lower() not in ALLOWED_EXTS:
+            continue
+        # 跳过本工具生成过的译文，避免二次运行时把译文再翻一遍
+        if p.stem.endswith(".ja") or p.stem.endswith(".zh-Hans"):
+            continue
+        files.append(p)
+    return sorted(files)
 
 
-def safe_relative_path(raw: str, fallback: str = "subtitle.srt") -> Path:
-    """清洗浏览器传来的相对路径，防止目录穿越与非法文件名。"""
-    raw = (raw or "").replace("\\", "/")
-    parts: list[str] = []
-    for part in PurePosixPath(raw).parts:
-        if part in ("", ".", "/"):
-            continue
-        if re.fullmatch(r"[A-Za-z]:", part):
-            continue
-        cleaned = _BAD_CHARS.sub("_", part).strip()
-        if not cleaned or cleaned in (".", ".."):
-            continue
-        parts.append(cleaned)
-    if not parts:
-        parts = [_BAD_CHARS.sub("_", fallback) or "subtitle.srt"]
-    return Path(*parts[-8:])
+def pick_files_from_os(kind: str) -> list[Path]:
+    """弹出系统原生文件/文件夹选择框，返回真实本地路径。"""
+    import tkinter as tk
+    from tkinter import filedialog
+
+    root = tk.Tk()
+    root.withdraw()
+    try:
+        root.attributes("-topmost", True)
+        root.update()
+        if kind == "dir":
+            chosen = filedialog.askdirectory(title="选择字幕所在文件夹", mustexist=True)
+            if not chosen:
+                return []
+            return _collect_subtitles(Path(chosen))
+        chosen = filedialog.askopenfilenames(
+            title="选择字幕文件",
+            filetypes=[("字幕文件", "*.srt *.vtt *.lrc"), ("所有文件", "*.*")],
+        )
+        if not chosen:
+            return []
+        return [p for p in (Path(x) for x in chosen) if p.suffix.lower() in ALLOWED_EXTS]
+    finally:
+        try:
+            root.destroy()
+        except Exception:
+            pass
 
 
 def run_job(
     job_id: str,
-    job_dir: Path,
     files: list,
     model_key: str,
     direction: str,
     emit,
+    cache: dict[str, str] | None = None,
+    instruction: str = "",
 ) -> None:
     cfg = core.Config(
         model=MODEL_MAP[model_key],
@@ -124,32 +172,41 @@ def run_job(
         retry_base_delay=2.0,
         timeout=120,
         request_delay=0.05,
+        workers=6,
+        batch_size=10,
+        batch_max_chars=420,
+        instruction=instruction,
     )
-    cache: dict[str, str] = {}
+    if cache is None:
+        cache = {}
     stats = {"requests": 0, "cache_hits": 0, "failed_units": 0}
 
     # 先解析全部文件，得到总字幕块数量
     parsed: list[dict] = []
     total_units = 0
-    for idx, item in enumerate(files):
-        if not isinstance(item, dict):
-            continue
-        rel = safe_relative_path(
-            str(item.get("path") or item.get("name") or ""), f"subtitle_{idx + 1}.srt"
-        )
-        ext = rel.suffix.lower()
+    for item in files:
+        raw_path = str(item).strip() if isinstance(item, str) else ""
+        src = Path(raw_path)
+        ext = src.suffix.lower()
         entry: dict = {
-            "rel": rel, "ext": ext, "kind": None, "lines": [], "units": [],
-            "encoding": "-", "error": None, "newline": "\n", "trailing": False,
+            "src": src, "path": raw_path, "ext": ext, "kind": None,
+            "lines": [], "units": [], "encoding": "-", "error": None,
+            "newline": "\n", "trailing": False,
         }
+        if not raw_path or not src.is_file():
+            entry["error"] = "文件不存在或无法读取"
+            parsed.append(entry)
+            continue
         if ext not in ALLOWED_EXTS:
             entry["error"] = "不支持的字幕格式"
             parsed.append(entry)
             continue
         try:
-            raw = base64.b64decode(str(item.get("data") or ""), validate=False)
-        except Exception:
-            raw = b""
+            raw = src.read_bytes()
+        except OSError:
+            entry["error"] = "文件为空或读取失败"
+            parsed.append(entry)
+            continue
         if not raw:
             entry["error"] = "文件为空或读取失败"
             parsed.append(entry)
@@ -160,6 +217,8 @@ def run_job(
             continue
 
         text, enc = core.decode_bytes(raw)
+        if "\r\r\n" in text:
+            text = text.replace("\r\r\n", "\r\n")
         entry["encoding"] = enc
         entry["newline"] = "\r\n" if "\r\n" in text else "\n"
         entry["trailing"] = text.endswith(("\n", "\r"))
@@ -178,21 +237,24 @@ def run_job(
         "type": "plan", "job": job_id,
         "total_files": len(parsed), "total_units": total_units,
         "files": [
-            {"path": p["rel"].as_posix(), "units": len(p["units"]), "error": p["error"]}
+            {"path": p["path"], "units": len(p["units"]), "error": p["error"]}
             for p in parsed
         ],
     })
 
     results: list[dict] = []
     done_units = 0
+    cancel = threading.Event()
 
     for idx, p in enumerate(parsed):
-        emit({"type": "file_start", "index": idx, "path": p["rel"].as_posix()})
+        if cancel.is_set():
+            break
+        emit({"type": "file_start", "index": idx, "path": p["path"]})
 
         if p["error"] or not p["units"]:
             result = {
                 "index": idx,
-                "path": p["rel"].as_posix(),
+                "path": p["path"],
                 "output_name": None,
                 "url": None,
                 "units": 0,
@@ -204,31 +266,30 @@ def run_job(
             emit({"type": "file_done", "index": idx, "result": result})
             continue
 
-        translations: dict[int, str] = {}
-        failed = 0
-        for u in p["units"]:
-            try:
-                translated = core.translate_block_text(u.text, direction, cfg, cache, stats)
-                if direction == core.DIR_JA_ZH:
-                    translated = core.to_simplified(translated)
-                if not translated.strip():
-                    raise RuntimeError("空译文")
-                translations[u.id] = translated
-            except Exception as e:
-                failed += 1
-                stats["failed_units"] += 1
-                translations[u.id] = u.text
-                print(
-                    f"[gui] {p['rel'].as_posix()} 块 #{u.id} 失败: {e}",
-                    file=sys.stderr,
-                )
+        def on_progress(_done_in_file, _total_in_file, _uid, _ok, file_idx=idx):
+            nonlocal done_units
+            if cancel.is_set():
+                return
             done_units += 1
-            emit({
-                "type": "progress",
-                "file_index": idx,
-                "done_units": done_units,
-                "total_units": total_units,
-            })
+            try:
+                emit({
+                    "type": "progress",
+                    "file_index": file_idx,
+                    "done_units": done_units,
+                    "total_units": total_units,
+                })
+            except ClientGone:
+                cancel.set()
+
+        translations, failed = core.translate_units(
+            p["units"],
+            direction,
+            cfg,
+            cache,
+            stats,
+            on_progress=on_progress,
+            cancel=cancel,
+        )
 
         if p["kind"] == "lrc":
             out_lines = core.render_lrc(p["lines"], p["units"], translations)
@@ -239,15 +300,16 @@ def run_job(
             content += p["newline"]
 
         suffix = core.target_suffix(direction)
-        out_rel = p["rel"].with_name(f"{p['rel'].stem}.{suffix}{p['rel'].suffix}")
-        dest = job_dir / out_rel
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.write_text(content, encoding="utf-8")
+        src = p["src"]
+        dest = src.with_name(f"{src.stem}.{suffix}{src.suffix}")
+        # newline="" 原样写入，避免 Windows 文本模式把 \r\n 写成 \r\r\n
+        core.write_text_exact(dest, content)
+        merge_shared_cache(cache)
 
         result = {
             "index": idx,
-            "path": p["rel"].as_posix(),
-            "output_name": out_rel.as_posix(),
+            "path": p["path"],
+            "output_name": str(dest),
             "url": f"/api/download?job={job_id}&file={idx}",
             "units": len(p["units"]),
             "failed": failed,
@@ -262,8 +324,21 @@ def run_job(
             "result": {k: v for k, v in result.items() if k != "dest"},
         })
 
+    merge_shared_cache(cache)
+    output_dirs: list[str] = []
+    for r in results:
+        if r.get("dest"):
+            parent = str(Path(r["dest"]).parent)
+            if parent not in output_dirs:
+                output_dirs.append(parent)
+    output_dir = ""
+    if output_dirs:
+        try:
+            output_dir = os.path.commonpath(output_dirs)
+        except ValueError:
+            output_dir = output_dirs[0]
     with JOBS_LOCK:
-        JOBS[job_id] = {"dir": job_dir, "results": results, "created": time.time()}
+        JOBS[job_id] = {"dir": output_dir, "results": results, "created": time.time()}
 
     output_files = sum(1 for r in results if r.get("output_name"))
     emit({
@@ -275,8 +350,7 @@ def run_job(
         "failed_units": stats["failed_units"],
         "requests": stats["requests"],
         "cache_hits": stats["cache_hits"],
-        "zip_url": f"/api/zip?job={job_id}",
-        "output_dir": str(job_dir),
+        "output_dir": output_dir,
         "results": [{k: v for k, v in r.items() if k != "dest"} for r in results],
     })
 
@@ -299,8 +373,17 @@ def handle_translate(handler: "Handler") -> None:
         if model_key not in MODEL_MAP:
             raise ValueError("不支持的模型")
         direction = resolve_direction(payload.get("source"), payload.get("target"))
+        bias = str(payload.get("bias") or "standard").strip().lower()
+        if bias not in BIAS_PRESETS:
+            raise ValueError("不支持的翻译偏向")
+        instruction = str(payload.get("instruction") or "").strip()
+        if len(instruction) > 2000:
+            raise ValueError("附加提示词过长（上限 2000 字）")
         files = payload.get("files")
         if not isinstance(files, list) or not files:
+            raise ValueError("请先选择字幕文件")
+        files = [f for f in files if isinstance(f, str) and f.strip()]
+        if not files:
             raise ValueError("请先选择字幕文件")
         if len(files) > MAX_FILES:
             raise ValueError(f"一次最多处理 {MAX_FILES} 个文件")
@@ -309,8 +392,6 @@ def handle_translate(handler: "Handler") -> None:
         return
 
     job_id = f"{time.strftime('%Y%m%d-%H%M%S')}_{uuid.uuid4().hex[:6]}"
-    job_dir = OUTPUT_ROOT / job_id
-    job_dir.mkdir(parents=True, exist_ok=True)
 
     handler.send_response(200)
     handler.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
@@ -319,17 +400,27 @@ def handle_translate(handler: "Handler") -> None:
     handler.end_headers()
     handler.close_connection = True
 
-    def emit(event: dict) -> None:
-        try:
-            handler.wfile.write(
-                (json.dumps(event, ensure_ascii=False) + "\n").encode("utf-8")
-            )
-            handler.wfile.flush()
-        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
-            raise ClientGone()
+    emit_lock = threading.Lock()
 
+    def emit(event: dict) -> None:
+        line = (json.dumps(event, ensure_ascii=False) + "\n").encode("utf-8")
+        # 并发任务会从工作线程回调进度；加锁保证 NDJSON 行不交错
+        with emit_lock:
+            try:
+                handler.wfile.write(line)
+                handler.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
+                raise ClientGone()
+
+    cache = core.load_cache(str(CACHE_FILE))
+    combined_instruction = "\n".join(
+        part for part in (BIAS_PRESETS[bias], instruction) if part
+    )
     try:
-        run_job(job_id, job_dir, files, model_key, direction, emit)
+        run_job(
+            job_id, files, model_key, direction, emit,
+            cache=cache, instruction=combined_instruction,
+        )
     except ClientGone:
         pass
     except Exception as e:  # 兜底：把异常作为事件返回给界面
@@ -338,6 +429,9 @@ def handle_translate(handler: "Handler") -> None:
             emit({"type": "error", "message": str(e)})
         except Exception:
             pass
+    finally:
+        # 即使中途断开或出错，也把已完成的译文保存下来，下次直接命中缓存
+        merge_shared_cache(cache)
 
 
 def handle_download(handler: "Handler", qs: dict) -> None:
@@ -373,36 +467,32 @@ def handle_download(handler: "Handler", qs: dict) -> None:
     handler.wfile.write(data)
 
 
-def handle_zip(handler: "Handler", qs: dict) -> None:
-    job_id = (qs.get("job") or [""])[0]
-    job = JOBS.get(job_id)
-    if not job:
-        handler._send_json(404, {"error": "任务不存在或已过期"})
+def handle_pick(handler: "Handler") -> None:
+    payload = handler._read_json()
+    kind = str((payload or {}).get("kind") or "files").lower()
+    if kind not in ("files", "dir"):
+        handler._send_json(400, {"ok": False, "error": "不支持的选择类型"})
         return
-    buf = io.BytesIO()
-    added = 0
-    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
-        for r in job["results"]:
-            if not r.get("output_name"):
-                continue
-            dest = Path(r.get("dest") or "")
-            if dest.is_file():
-                zf.write(dest, arcname=r["output_name"])
-                added += 1
-    if added == 0:
-        handler._send_json(404, {"error": "没有可下载的译文"})
+    if not PICK_LOCK.acquire(blocking=False):
+        handler._send_json(409, {"ok": False, "error": "选择框已打开，请先完成选择"})
         return
-    data = buf.getvalue()
+    try:
+        paths = pick_files_from_os(kind)
+    except Exception as e:
+        print(f"[gui] 打开选择框失败: {e}", file=sys.stderr)
+        handler._send_json(500, {"ok": False, "error": f"无法打开系统选择框: {e}"})
+        return
+    finally:
+        PICK_LOCK.release()
 
-    handler.send_response(200)
-    handler.send_header("Content-Type", "application/zip")
-    handler.send_header("Content-Length", str(len(data)))
-    handler.send_header(
-        "Content-Disposition",
-        f"attachment; filename=\"subtitles_{job_id}.zip\"",
-    )
-    handler.end_headers()
-    handler.wfile.write(data)
+    files = []
+    for p in paths:
+        try:
+            size = p.stat().st_size
+        except OSError:
+            size = 0
+        files.append({"path": str(p), "name": p.name, "size": size})
+    handler._send_json(200, {"ok": True, "files": files})
 
 
 def handle_open_output(handler: "Handler") -> None:
@@ -412,7 +502,10 @@ def handle_open_output(handler: "Handler") -> None:
     if not job:
         handler._send_json(404, {"ok": False, "error": "任务不存在"})
         return
-    folder = str(job["dir"])
+    folder = str(job.get("dir") or "")
+    if not folder or not Path(folder).is_dir():
+        handler._send_json(404, {"ok": False, "error": "没有可打开的输出文件夹"})
+        return
     try:
         if sys.platform.startswith("win"):
             os.startfile(folder)  # type: ignore[attr-defined]
@@ -480,8 +573,6 @@ class Handler(BaseHTTPRequestHandler):
             self._serve_html()
         elif path == "/api/download":
             handle_download(self, qs)
-        elif path == "/api/zip":
-            handle_zip(self, qs)
         elif path == "/api/health":
             self._send_json(200, {"ok": True})
         else:
@@ -491,6 +582,8 @@ class Handler(BaseHTTPRequestHandler):
         path = urlsplit(self.path).path
         if path == "/api/translate":
             handle_translate(self)
+        elif path == "/api/pick":
+            handle_pick(self)
         elif path == "/api/open-output":
             handle_open_output(self)
         else:
@@ -530,7 +623,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"错误: 找不到界面文件 {HTML_FILE}", file=sys.stderr)
         return 1
 
-    OUTPUT_ROOT.mkdir(parents=True, exist_ok=True)
+    CACHE_FILE.parent.mkdir(parents=True, exist_ok=True)
     port = find_port(args.host, args.port)
     server = LocalServer((args.host, port), Handler)
     url = f"http://{args.host}:{port}/"
@@ -538,7 +631,7 @@ def main(argv: list[str] | None = None) -> int:
     print("=" * 58)
     print("  Index-Translate 字幕翻译工作台")
     print(f"  界面地址: {url}")
-    print(f"  输出目录: {OUTPUT_ROOT}")
+    print("  译文输出: 与原字幕文件同目录")
     print("  按 Ctrl+C 停止服务")
     print("=" * 58, flush=True)
 

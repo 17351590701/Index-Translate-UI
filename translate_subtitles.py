@@ -20,21 +20,29 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import random
 import re
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
-from dataclasses import dataclass
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, Iterable, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 DEFAULT_API_BASE = "https://index-translate.bilibili.com/v1"
 DEFAULT_MODEL = "Index-Translate-9B"
 DEFAULT_EXTS = ("srt", "vtt", "lrc")
 DIR_ZH_JA = "zh-ja"
 DIR_JA_ZH = "ja-zh"
+
+# 长文本与病态重复保护
+MAX_REPEAT_RUN = 4      # 同一个字符连续超过该次数时压缩后再送翻译
+LONG_LINE_CHARS = 160   # 单行超过该长度先切段翻译，降低网关超时概率
+CHUNK_CHARS = 120       # 预切段时每段的目标上限（字符）
 
 
 # ---------------------------------------------------------------------------
@@ -52,6 +60,28 @@ class Config:
     request_delay: float = 0.2
     instruction: str = ""
     glossary: str = ""
+    # --- 性能：自动合批 + 并发请求 ---
+    workers: int = 6            # 并发请求数（1 = 完全串行）
+    batch_size: int = 10        # 一次请求最多合并多少条短字幕
+    batch_max_chars: int = 420  # 单次合批的源文字符上限
+    batch_max_item_chars: int = 60  # 超过该长度的单条字幕不参与合批
+    # 运行时内部状态（不参与比较与打印）
+    _pace_lock: Any = field(default_factory=threading.Lock, repr=False, compare=False)
+    _pace_next: float = field(default=0.0, repr=False, compare=False)
+    _fail_lock: Any = field(default_factory=threading.Lock, repr=False, compare=False)
+    _fail_streak: int = field(default=0, repr=False, compare=False)
+
+
+_CACHE_LOCK = threading.Lock()
+_STATS_LOCK = threading.Lock()
+
+
+class ApiError(RuntimeError):
+    """API 调用失败；status 为 HTTP 状态码（网络/解析类错误为 None）。"""
+
+    def __init__(self, message: str, status: Optional[int] = None) -> None:
+        super().__init__(message)
+        self.status = status
 
 
 # ---------------------------------------------------------------------------
@@ -186,6 +216,9 @@ def is_timing_line(line: str) -> bool:
 
 def parse_block_format(text: str) -> Tuple[List[str], List[Unit]]:
     """解析 SRT / VTT。只把紧跟时间轴行之后的文本当作可翻译块。"""
+    # 兼容旧版本在 Windows 上误写出的 \r\r\n 文件
+    if "\r\r\n" in text:
+        text = text.replace("\r\r\n", "\r\n")
     lines = text.splitlines()
     units: List[Unit] = []
     uid = 0
@@ -230,6 +263,8 @@ LRC_META_RE = re.compile(r"^\[[a-zA-Z][a-zA-Z0-9_#-]*:[^\]]*\]\s*$")
 
 def parse_lrc(text: str) -> Tuple[List[str], List[Unit]]:
     """解析 LRC。保留 [ti:] 等元数据行与时间标签，只翻译歌词文本。"""
+    if "\r\r\n" in text:
+        text = text.replace("\r\r\n", "\r\n")
     lines = text.splitlines()
     units: List[Unit] = []
     uid = 0
@@ -299,6 +334,89 @@ def restore_markup(text: str, mapping: Dict[str, str]) -> str:
     for token, original in mapping.items():
         text = text.replace(token, original)
     return text
+
+
+# ---------------------------------------------------------------------------
+# 长文本保护：压缩病态重复 + 按句子切段
+# ---------------------------------------------------------------------------
+def calm_repeats(text: str, limit: int = MAX_REPEAT_RUN) -> str:
+    """把同一字符连续出现 limit 次以上的片段压缩到 limit 个。
+
+    字幕里的「おぉぉぉ…」「哈哈哈哈…」等拟声长串容易让模型陷入重复生成，
+    最终触发上游网关超时（504）。压缩后再翻译，输出仍然是简短拟声，不影响语义。
+    """
+    return re.sub(
+        r"(.)\1{" + str(max(1, limit)) + r",}",
+        lambda m: m.group(1) * limit,
+        text,
+    )
+
+
+_SENT_SPLIT_RE = re.compile(r"(?<=[。！？!?；;…])")
+_SOFT_SPLIT_RE = re.compile(r"(?<=[、，,])")
+
+
+def _split_long_piece(piece: str, limit: int) -> List[str]:
+    if len(piece) <= limit:
+        return [piece]
+    parts = [p for p in _SOFT_SPLIT_RE.split(piece) if p]
+    out: List[str] = []
+    buf = ""
+    for part in parts:
+        while len(part) > limit:
+            if buf:
+                out.append(buf)
+                buf = ""
+            out.append(part[:limit])
+            part = part[limit:]
+        if not part:
+            continue
+        if len(buf) + len(part) <= limit:
+            buf += part
+        else:
+            if buf:
+                out.append(buf)
+            buf = part
+    if buf:
+        out.append(buf)
+    return out or [piece]
+
+
+def split_text(text: str, limit: int = CHUNK_CHARS) -> List[str]:
+    """按句末标点切分长文本，并把小段合并到不超过 limit 字符。
+
+    返回值按原顺序拼接后与原文完全一致（含标点与空格）。
+    """
+    if len(text) <= limit:
+        return [text]
+    pieces: List[str] = []
+    for sent in _SENT_SPLIT_RE.split(text):
+        if not sent:
+            continue
+        pieces.extend(_split_long_piece(sent, limit))
+    merged: List[str] = []
+    buf = ""
+    for piece in pieces:
+        if buf and len(buf) + len(piece) > limit:
+            merged.append(buf)
+            buf = piece
+        else:
+            buf += piece
+    if buf:
+        merged.append(buf)
+    return merged or [text]
+
+
+def _summarize_http_body(body: str) -> str:
+    """把网关返回的 HTML 错误页压缩成一行可读文本。"""
+    title = re.search(r"<title[^>]*>(.*?)</title>", body, re.S | re.I)
+    if title:
+        msg = re.sub(r"\s+", " ", title.group(1)).strip()
+        if msg:
+            return msg[:120]
+    plain = re.sub(r"<[^>]+>", " ", body)
+    plain = re.sub(r"\s+", " ", plain).strip()
+    return plain[:200]
 
 
 # ---------------------------------------------------------------------------
@@ -448,7 +566,10 @@ def build_prompt(text: str, direction: str, cfg: Config) -> str:
         ]
 
     if cfg.instruction and cfg.instruction.strip():
-        rules.append(cfg.instruction.strip())
+        for line in cfg.instruction.splitlines():
+            line = line.strip()
+            if line:
+                rules.append(line)
 
     terms = parse_glossary_terms(cfg.glossary)
     if terms:
@@ -512,28 +633,60 @@ def call_api(prompt: str, cfg: Config) -> str:
     return clean_translation(str(content))
 
 
-def api_translate(text: str, direction: str, cfg: Config, stats: Dict[str, int]) -> str:
-    prompt = build_prompt(text, direction, cfg)
+def _pace(cfg: Config) -> None:
+    """按 request_delay 为所有线程的请求起始时间排程（并发下也保持均匀间隔）。"""
+    if cfg.request_delay <= 0:
+        return
+    with cfg._pace_lock:
+        now = time.monotonic()
+        start = max(now, cfg._pace_next)
+        cfg._pace_next = start + cfg.request_delay
+    wait = start - time.monotonic()
+    if wait > 0:
+        time.sleep(wait)
+
+
+def _inc_stat(stats: Dict[str, int], key: str, delta: int = 1) -> None:
+    with _STATS_LOCK:
+        stats[key] = stats.get(key, 0) + delta
+
+
+def api_translate_raw(prompt: str, cfg: Config, stats: Dict[str, int]) -> str:
+    """发送已构造好的 prompt；按指数退避重试，并带连续失败熔断。"""
     last_err = ""
+    last_status: Optional[int] = None
     for attempt in range(cfg.max_retries + 1):
+        with cfg._fail_lock:
+            streak = cfg._fail_streak
+        if streak >= 3:
+            # 服务整体不可用：不再逐个任务反复重试，直接快速失败
+            raise ApiError("服务连续失败，已跳过剩余请求", None)
+        status: Optional[int] = None
         try:
-            stats["requests"] += 1
+            _pace(cfg)
+            _inc_stat(stats, "requests")
             result = call_api(prompt, cfg)
             if not result:
                 raise RuntimeError("空译文")
+            with cfg._fail_lock:
+                cfg._fail_streak = 0
             return result
         except urllib.error.HTTPError as e:
             body = ""
             try:
-                body = e.read().decode("utf-8", errors="replace")[:300]
+                body = e.read().decode("utf-8", errors="replace")[:2000]
             except Exception:
                 pass
-            last_err = f"HTTP {e.code}: {body}"
+            last_err = f"HTTP {e.code}: {_summarize_http_body(body)}" if body else f"HTTP {e.code}"
+            status = e.code
             retryable = e.code in (408, 409, 425, 429) or 500 <= e.code < 600
             if not retryable:
-                break
+                with cfg._fail_lock:
+                    cfg._fail_streak += 1
+                raise ApiError(last_err, status)
         except Exception as e:
             last_err = f"{type(e).__name__}: {e}"
+            status = None
 
         if attempt < cfg.max_retries:
             wait = cfg.retry_base_delay * (2 ** attempt) + random.uniform(0, 0.5)
@@ -543,23 +696,262 @@ def api_translate(text: str, direction: str, cfg: Config, stats: Dict[str, int])
             )
             time.sleep(wait)
 
-    raise RuntimeError(last_err or "未知错误")
+    with cfg._fail_lock:
+        cfg._fail_streak += 1
+    raise ApiError(last_err or "未知错误", status)
+
+
+def api_translate(text: str, direction: str, cfg: Config, stats: Dict[str, int]) -> str:
+    prompt = build_prompt(text, direction, cfg)
+    return api_translate_raw(prompt, cfg, stats)
+
+
+def _cache_key(cfg: Config, direction: str, masked: str) -> str:
+    # 缓存键包含模型名，避免切换 2B/9B/35B 后误用其它模型的译文
+    key = f"{cfg.model}\u241f{direction}\u241f{masked}"
+    # 使用翻译偏向/附加提示词/术语表时单独缓存，避免与默认译文互相污染
+    if cfg.instruction.strip() or cfg.glossary.strip():
+        key += f"\u241f{cfg.instruction.strip()}\u241f{cfg.glossary.strip()}"
+    return key
+
+
+def _cache_get(cache: Dict[str, str], key: str, stats: Dict[str, int]) -> Optional[str]:
+    with _CACHE_LOCK:
+        hit = cache.get(key)
+    if hit is not None:
+        _inc_stat(stats, "cache_hits")
+    return hit
+
+
+def _cache_set(cache: Dict[str, str], key: str, value: str) -> None:
+    with _CACHE_LOCK:
+        cache[key] = value
 
 
 def _translate_masked(
     text: str, direction: str, cfg: Config, cache: Dict[str, str], stats: Dict[str, int]
 ) -> str:
+    text = calm_repeats(text)
     masked, mapping = protect_markup(text)
-    key = f"{direction}\u241f{masked}"
-    if key in cache:
-        stats["cache_hits"] += 1
-        translated = cache[key]
-    else:
+    key = _cache_key(cfg, direction, masked)
+    translated = _cache_get(cache, key, stats)
+    if translated is None:
         translated = api_translate(masked, direction, cfg, stats)
-        cache[key] = translated
-        if cfg.request_delay > 0:
-            time.sleep(cfg.request_delay)
+        _cache_set(cache, key, translated)
     return restore_markup(translated, mapping).strip()
+
+
+# ---------------------------------------------------------------------------
+# 自动合批：把多个短字幕合并进一次请求，显著减少请求数
+# ---------------------------------------------------------------------------
+BATCH_MARK_RE = re.compile(r"^\s*[\[【(（]\s*(\d+)\s*[\]】)）]\s*(.*)$")
+
+
+def _needs_translation(text: str) -> bool:
+    """纯数字/标点/符号（不含任何文字）无需翻译，原样保留。"""
+    return any(ch.isalpha() for ch in text)
+
+
+def _batch_item_ok(text: str, cfg: Config) -> bool:
+    s = text.strip()
+    if not s or "\n" in s or "\r" in s:
+        return False
+    if len(s) > cfg.batch_max_item_chars:
+        return False
+    # 避免与 [编号] 标记混淆
+    if s[0] in "[【(（⟦":
+        return False
+    if not _needs_translation(s):
+        return False
+    masked, _ = protect_markup(calm_repeats(s))
+    return "\n" not in masked
+
+
+def build_batch_prompt(items: List[str], direction: str, cfg: Config) -> str:
+    target = "自然、口语化的日语" if direction == DIR_ZH_JA else "简体中文"
+    head = f"请将以下 {len(items)} 条字幕逐条翻译为{target}。"
+    rules = [
+        "每条输入以 [编号] 开头，输出时必须保留完全相同的 [编号]，顺序不变，每条单独一行。",
+        "只输出译文，不要输出任何解释、注释、原文或多余前缀。",
+        "不要合并或拆分条目；每个 [编号] 后只写对应那一句的译文。",
+        "原文中的占位符（形如 ⟦T0⟧）必须原样保留，不要翻译、改写或删除。",
+        "保留字幕的简洁风格、语气与标点。",
+    ]
+    if direction == DIR_JA_ZH:
+        rules.append("译文必须使用中国大陆规范的简体中文，严禁出现繁体字。")
+    if cfg.instruction and cfg.instruction.strip():
+        for line in cfg.instruction.splitlines():
+            line = line.strip()
+            if line:
+                rules.append(line)
+    terms = parse_glossary_terms(cfg.glossary)
+    if terms:
+        rules.append("专名/术语必须按以下对照翻译：" + "、".join(terms))
+    numbered = "\n".join(f"[{i + 1}] {t}" for i, t in enumerate(items))
+    rule_text = "\n".join(f"{i + 1}. {r}" for i, r in enumerate(rules))
+    return (
+        f"{head}\n\n【翻译要求】\n{rule_text}\n\n【待翻译】\n{numbered}\n\n"
+        "只输出译文，保留 [编号]。"
+    )
+
+
+def parse_batch_output(raw: str, count: int) -> Optional[List[str]]:
+    """解析 [编号] 分段结果；编号缺失、重复、为空或数量不符时返回 None 触发降级。"""
+    text = strip_think(raw).strip()
+    if text.startswith("```"):
+        text = re.sub(r"^```[^\n]*\n?", "", text)
+        text = re.sub(r"\n?```\s*$", "", text)
+    items: Dict[int, List[str]] = {}
+    cur: Optional[int] = None
+    for line in text.splitlines():
+        m = BATCH_MARK_RE.match(line)
+        if m:
+            cur = int(m.group(1))
+            if cur in items:
+                return None  # 重复编号
+            items[cur] = []
+            rest = m.group(2).strip()
+            if rest:
+                items[cur].append(rest)
+        elif cur is not None and line.strip():
+            items[cur].append(line.strip())
+    if len(items) != count or set(items) != set(range(1, count + 1)):
+        return None
+    out: List[str] = []
+    for i in range(1, count + 1):
+        joined = " ".join(p.strip() for p in items[i] if p.strip()).strip()
+        if not joined:
+            return None
+        out.append(joined)
+    return out
+
+
+def _translate_single_plain(
+    text: str, direction: str, cfg: Config, cache: Dict[str, str], stats: Dict[str, int]
+) -> Optional[str]:
+    try:
+        result = _translate_masked(text, direction, cfg, cache, stats)
+        return result if result.strip() else None
+    except Exception:
+        return None
+
+
+def translate_batch(
+    texts: List[str], direction: str, cfg: Config, cache: Dict[str, str], stats: Dict[str, int]
+) -> List[Optional[str]]:
+    """翻译一组短字幕：一次请求合批；解析/接口异常时自动二分降级到单条。"""
+    n = len(texts)
+    if n == 0:
+        return []
+    if n == 1:
+        cleaned = calm_repeats(texts[0])
+        masked, mapping = protect_markup(cleaned)
+        key = _cache_key(cfg, direction, masked)
+        hit = _cache_get(cache, key, stats)
+        if hit is None:
+            hit = _translate_single_plain(masked, direction, cfg, cache, stats)
+            if hit is None:
+                return [None]
+        return [restore_markup(hit, mapping).strip()]
+
+    results: List[Optional[str]] = [None] * n
+    masked_list: List[str] = []
+    mappings: List[Dict[str, str]] = []
+    missing: List[int] = []
+    for i, text in enumerate(texts):
+        masked, mapping = protect_markup(calm_repeats(text))
+        masked_list.append(masked)
+        mappings.append(mapping)
+        hit = _cache_get(cache, _cache_key(cfg, direction, masked), stats)
+        if hit is not None:
+            results[i] = restore_markup(hit, mapping).strip()
+        else:
+            missing.append(i)
+
+    if not missing:
+        return results
+
+    sub = [masked_list[i] for i in missing]
+    parsed: Optional[List[str]] = None
+    error: Optional[ApiError] = None
+    try:
+        raw = api_translate_raw(build_batch_prompt(sub, direction, cfg), cfg, stats)
+        parsed = parse_batch_output(raw, len(sub))
+        if parsed is None:
+            error = ApiError("批译结果格式不符", None)  # 走降级
+    except ApiError as e:
+        error = e
+    except Exception as e:  # 理论上的兜底
+        error = ApiError(f"{type(e).__name__}: {e}", None)
+
+    if parsed is not None and error is None:
+        for pos, i in enumerate(missing):
+            tr = re.sub(r"^\s*\[\s*\d+\s*\]\s*", "", parsed[pos]).strip()
+            if not tr:
+                results[i] = None
+                continue
+            _cache_set(cache, _cache_key(cfg, direction, masked_list[i]), tr)
+            results[i] = restore_markup(tr, mappings[i]).strip()
+        return results
+
+    # 格式不符：模型没按要求输出编号，拆成两半重新合批（只多花 1 次请求，无重试放大）
+    # 接口错误：仅对可能由单条内容引发的 4xx/5xx 拆分；网络/限流/熔断直接标记失败
+    splittable = False
+    if error is not None:
+        if error.status is None:
+            splittable = str(error) == "批译结果格式不符"
+        else:
+            splittable = error.status in (400, 413, 422, 500, 502, 504)
+    if splittable and len(missing) > 1:
+        mid = len(missing) // 2
+        left = [texts[i] for i in missing[:mid]]
+        right = [texts[i] for i in missing[mid:]]
+        lres = translate_batch(left, direction, cfg, cache, stats)
+        rres = translate_batch(right, direction, cfg, cache, stats)
+        for i, tr in zip(missing, lres + rres):
+            results[i] = tr
+        return results
+
+    if len(missing) == 1:
+        # 单条仍失败：交给逐条链路（长行切段、重复压缩、拆行），并保留原有重试行为
+        i = missing[0]
+        try:
+            tr = _translate_line(masked_list[i], direction, cfg, cache, stats)
+            results[i] = tr if tr.strip() else None
+        except Exception as e:
+            print(f"    [失败] 块 #{i}: {e}", file=sys.stderr)
+            results[i] = None
+        return results
+
+    # 整批失败且不再拆分：把失败原因带出，避免日志被吞掉
+    if error is not None:
+        print(f"    [批译失败] {len(missing)} 条: {error}", file=sys.stderr)
+    return results
+
+
+def _translate_line(
+    text: str, direction: str, cfg: Config, cache: Dict[str, str], stats: Dict[str, int]
+) -> str:
+    """翻译单行文本：病态重复先压缩；过长则按句子切段；失败时二分降级重试。"""
+    cleaned = calm_repeats(text)
+    if len(cleaned) > LONG_LINE_CHARS:
+        pieces = split_text(cleaned, CHUNK_CHARS)
+        if len(pieces) > 1:
+            return "".join(
+                _translate_masked(piece, direction, cfg, cache, stats) for piece in pieces
+            )
+    try:
+        return _translate_masked(cleaned, direction, cfg, cache, stats)
+    except Exception:
+        # 整句被网关超时/拒绝时，切成更小的段再试，避免同一长请求反复 504
+        if len(cleaned) > 24:
+            pieces = split_text(cleaned, max(24, (len(cleaned) + 1) // 2))
+            if len(pieces) > 1:
+                return "".join(
+                    _translate_masked(piece, direction, cfg, cache, stats)
+                    for piece in pieces
+                )
+        raise
 
 
 def translate_block_text(
@@ -568,7 +960,7 @@ def translate_block_text(
     """翻译一个字幕块。多行块优先整块翻译；行数不一致时回退逐行，保证行结构。"""
     src_lines = text.split("\n")
     if len(src_lines) == 1:
-        return _translate_masked(text, direction, cfg, cache, stats)
+        return _translate_line(text, direction, cfg, cache, stats)
 
     try:
         whole = _translate_masked(text, direction, cfg, cache, stats)
@@ -582,8 +974,123 @@ def translate_block_text(
         if not line.strip():
             out.append(line)
         else:
-            out.append(_translate_masked(line, direction, cfg, cache, stats))
+            out.append(_translate_line(line, direction, cfg, cache, stats))
     return "\n".join(out)
+
+
+def translate_units(
+    units: List[Unit],
+    direction: str,
+    cfg: Config,
+    cache: Dict[str, str],
+    stats: Dict[str, int],
+    on_progress: Optional[Callable[[int, int, int, bool], None]] = None,
+    cancel: Optional[threading.Event] = None,
+) -> Tuple[Dict[int, str], int]:
+    """翻译一组字幕块：去重 → 短句合批 → 线程池并发 → 失败保留原文。
+
+    返回 (unit_id -> 译文, 失败块数)。on_progress(done, total, unit_id, ok)
+    每完成一个字幕块回调一次；cancel 置位后不再发起新任务。
+    """
+    translations: Dict[int, str] = {}
+    failed = 0
+    done = 0
+    lock = threading.Lock()
+
+    groups: Dict[str, List[Unit]] = {}
+    order: List[str] = []
+    for u in units:
+        if u.text not in groups:
+            groups[u.text] = []
+            order.append(u.text)
+        groups[u.text].append(u)
+
+    def report(text: str, tr: Optional[str], first_uid: int = 0, err: str = "") -> None:
+        nonlocal failed, done
+        if tr is not None and tr.strip():
+            final: Optional[str] = to_simplified(tr) if direction == DIR_JA_ZH else tr
+        else:
+            final = None
+        if final is None and err:
+            print(f"    [失败] 块 #{first_uid}: {err}", file=sys.stderr)
+        with lock:
+            for u in groups[text]:
+                if final is None:
+                    translations[u.id] = u.text
+                    failed += 1
+                    _inc_stat(stats, "failed_units")
+                    ok = False
+                else:
+                    translations[u.id] = final
+                    ok = True
+                done += 1
+                if on_progress is not None:
+                    try:
+                        on_progress(done, len(units), u.id, ok)
+                    except Exception:
+                        pass
+
+    if not units:
+        return translations, 0
+
+    tasks: List[Tuple[str, List[str]]] = []
+    buf: List[str] = []
+    buf_chars = 0
+
+    def flush() -> None:
+        nonlocal buf, buf_chars
+        if buf:
+            tasks.append(("batch", buf))
+            buf = []
+            buf_chars = 0
+
+    for text in order:
+        if not _needs_translation(text):
+            report(text, text)  # 纯符号/数字，原样保留，不消耗请求
+            continue
+        if cfg.batch_size > 1 and _batch_item_ok(text, cfg):
+            if buf and (len(buf) >= cfg.batch_size or buf_chars + len(text) > cfg.batch_max_chars):
+                flush()
+            buf.append(text)
+            buf_chars += len(text)
+        else:
+            flush()
+            tasks.append(("single", [text]))
+    flush()
+
+    def run_task(task: Tuple[str, List[str]]) -> None:
+        kind, texts = task
+        first_uid = groups[texts[0]][0].id
+        if cancel is not None and cancel.is_set():
+            for t in texts:
+                report(t, None, first_uid, "已取消")
+            return
+        if kind == "batch":
+            results = translate_batch(texts, direction, cfg, cache, stats)
+            for t, tr in zip(texts, results):
+                if tr is None:
+                    report(t, None)
+                else:
+                    report(t, tr)
+            return
+        text = texts[0]
+        try:
+            tr = translate_block_text(text, direction, cfg, cache, stats)
+            if not tr.strip():
+                raise RuntimeError("空译文")
+            report(text, tr)
+        except Exception as e:
+            report(text, None, first_uid, str(e))
+
+    workers = max(1, min(cfg.workers if cfg.workers > 0 else 1, len(tasks) or 1))
+    if workers == 1 or len(tasks) <= 1:
+        for task in tasks:
+            run_task(task)
+    else:
+        with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="subtrans") as pool:
+            # 逐个等待：任一任务内部异常都在 run_task 中消化
+            list(pool.map(run_task, tasks))
+    return translations, failed
 
 
 # ---------------------------------------------------------------------------
@@ -610,9 +1117,20 @@ def save_cache(path: Optional[str], cache: Dict[str, str]) -> None:
     try:
         p = Path(path)
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(json.dumps(cache, ensure_ascii=False), encoding="utf-8")
+        tmp = p.with_name(p.name + ".tmp")
+        # newline="" 防止 Windows 文本模式把 \n 再转义一次
+        with tmp.open("w", encoding="utf-8", newline="") as fh:
+            fh.write(json.dumps(cache, ensure_ascii=False))
+        os.replace(tmp, p)
     except Exception as e:
         print(f"[warn] 缓存写入失败: {e}", file=sys.stderr)
+
+
+def write_text_exact(path: Path, content: str) -> None:
+    """按给定内容原样写 UTF-8；不做任何换行转换（保留原字幕的 LF/CRLF）。"""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8", newline="") as fh:
+        fh.write(content)
 
 
 # ---------------------------------------------------------------------------
@@ -658,6 +1176,8 @@ def process_file(
     dry_run: bool = False,
 ) -> Dict[str, object]:
     text, encoding = decode_bytes(src.read_bytes())
+    if "\r\r\n" in text:
+        text = text.replace("\r\r\n", "\r\n")
     newline = "\r\n" if "\r\n" in text else "\n"
     trailing_newline = text.endswith(("\n", "\r"))
     ext = src.suffix.lower()
@@ -694,19 +1214,7 @@ def process_file(
     translations: Dict[int, str] = {}
     failed = 0
 
-    for u in units:
-        try:
-            translated = translate_block_text(u.text, resolved, cfg, cache, stats)
-            if resolved == DIR_JA_ZH:
-                translated = to_simplified(translated)
-            if not translated.strip():
-                raise RuntimeError("空译文")
-            translations[u.id] = translated
-        except Exception as e:
-            failed += 1
-            stats["failed_units"] += 1
-            translations[u.id] = u.text
-            print(f"    [失败] 块 #{u.id}: {e}", file=sys.stderr)
+    translations, failed = translate_units(units, resolved, cfg, cache, stats)
 
     out_lines = (
         render_lrc(lines, units, translations)
@@ -717,8 +1225,7 @@ def process_file(
     if trailing_newline:
         content += newline
 
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    dest.write_text(content, encoding="utf-8")
+    write_text_exact(dest, content)
 
     stats["files"] += 1
     stats["units"] += len(units)
@@ -749,6 +1256,15 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     ap.add_argument("--max-retries", type=int, default=4, help="失败最大重试次数")
     ap.add_argument("--retry-delay", type=float, default=2.0, help="重试基础等待秒数（指数退避）")
     ap.add_argument("--delay", type=float, default=0.2, help="API 请求之间的间隔秒数")
+    ap.add_argument("--workers", type=int, default=6, help="并发请求数（1 为完全串行）")
+    ap.add_argument(
+        "--batch-size", type=int, default=10,
+        help="一次请求最多合并的短字幕条数（1 为关闭合批）",
+    )
+    ap.add_argument(
+        "--batch-max-chars", type=int, default=420,
+        help="单次合批的源文字符上限",
+    )
     ap.add_argument("--instruction", default="", help="附加翻译指令")
     ap.add_argument(
         "--glossary",
@@ -794,6 +1310,9 @@ def main(argv: Optional[List[str]] = None) -> int:
         request_delay=args.delay,
         instruction=args.instruction,
         glossary=args.glossary,
+        workers=args.workers,
+        batch_size=args.batch_size,
+        batch_max_chars=args.batch_max_chars,
     )
     cache = load_cache(args.cache_file)
     output_dir = Path(args.output_dir) if args.output_dir else None
@@ -805,7 +1324,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         "cache_hits": 0,
     }
 
-    print(f"发现 {len(files)} 个字幕文件 | 方向: {direction} | 模型: {cfg.model}")
+    conc = f"并发 {cfg.workers} | 合批≤{cfg.batch_size}条/次" if cfg.batch_size > 1 else f"并发 {cfg.workers}"
+    print(f"发现 {len(files)} 个字幕文件 | 方向: {direction} | 模型: {cfg.model} | {conc}")
     print("-" * 60)
 
     for idx, src in enumerate(files, 1):

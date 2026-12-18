@@ -342,11 +342,6 @@
     cursor: pointer; outline: none;
   }
   .dropzone:hover, .dropzone:focus-visible { border-color: var(--accent); background: var(--drop-hover-bg); }
-  .dropzone.dragover {
-    border-color: var(--accent); background: var(--accent-soft);
-    box-shadow: 0 0 0 4px var(--accent-soft);
-    transform: scale(1.006);
-  }
   .dz-icon {
     width: 56px; height: 56px; border-radius: 18px; display: grid; place-items: center; color: var(--dz-icon-fg);
     background: var(--dz-icon-bg);
@@ -451,6 +446,20 @@
   .dir-value { font-weight: 600; letter-spacing: 0.01em; color: var(--text-strong); }
   .dir-warn { color: var(--err); font-size: 12px; }
   .direction-bar.invalid { border-color: var(--err-bd); background: var(--err-bg); }
+
+  /* ---------- 翻译偏向与提示词 ---------- */
+  .bias-block { margin-top: 16px; display: flex; flex-direction: column; gap: 14px; }
+  .bias-block .segmented { flex-wrap: wrap; }
+  .bias-block .seg { flex: 1 1 150px; }
+  .prompt-input {
+    width: 100%; min-height: 84px; resize: vertical;
+    padding: 11px 13px; border-radius: 14px;
+    background: var(--inset-bg); border: 1px solid var(--inset-border);
+    color: var(--text-strong); font-family: inherit; font-size: 12.5px; line-height: 1.6;
+    outline: none; transition: border-color 0.2s, box-shadow 0.2s;
+  }
+  .prompt-input::placeholder { color: var(--faint); }
+  .prompt-input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 
   /* ---------- 动作与进度 ---------- */
   .action-panel { padding-bottom: 24px; }
@@ -598,8 +607,8 @@
         </svg>
       </div>
       <div class="dz-copy">
-        <strong>拖拽字幕文件或文件夹到这里</strong>
-        <span>也可以点击选择单个文件，或选择整个文件夹</span>
+        <strong>选择字幕文件或整个文件夹</strong>
+        <span>点击后弹出系统选择框，译文将直接生成在原文件所在目录</span>
       </div>
       <div class="dz-actions">
         <button type="button" class="btn ghost" id="pickFiles">
@@ -612,9 +621,6 @@
         </button>
       </div>
     </div>
-    <input type="file" id="fileInput" multiple accept=".srt,.vtt,.lrc" hidden>
-    <input type="file" id="dirInput" webkitdirectory multiple hidden>
-
     <div class="file-panel hidden" id="filePanel">
       <div class="file-panel-head">
         <span id="fileCount">已选择 0 个文件</span>
@@ -659,6 +665,21 @@
       <span class="dir-value" id="directionText">自动检测 → 简体中文（输出简体）</span>
       <span class="dir-warn hidden" id="directionWarn">源语言与目标语言不能相同</span>
     </div>
+    <div class="bias-block">
+      <div class="field">
+        <label>翻译偏向</label>
+        <div class="segmented" id="biasGroup" role="group" aria-label="翻译偏向">
+          <button type="button" class="seg active" data-value="standard" aria-pressed="true"><span>标准</span><small>默认字幕</small></button>
+          <button type="button" class="seg" data-value="asmr"><span>ASMR / 成人向</span><small>亲密语气与拟声</small></button>
+          <button type="button" class="seg" data-value="faithful"><span>忠实直译</span><small>保留原文细节</small></button>
+          <button type="button" class="seg" data-value="natural"><span>自然口语</span><small>流畅意译</small></button>
+        </div>
+      </div>
+      <div class="field">
+        <label for="instructionInput">附加翻译提示词（可选，叠加在所选偏向上）</label>
+        <textarea id="instructionInput" class="prompt-input" rows="3" maxlength="2000" placeholder="例如：角色名「〇〇」统一译作……；拟声词保留原文风格；第一人称统一用「我」；称呼「先輩」译作「前辈」"></textarea>
+      </div>
+    </div>
   </section>
 
   <section class="panel glass action-panel">
@@ -683,7 +704,6 @@
       <div class="results-head">
         <h3>翻译结果</h3>
         <div class="results-actions">
-          <a class="btn ghost small hidden" id="zipBtn" href="#" download>下载全部 ZIP</a>
           <button type="button" class="btn ghost small hidden" id="openBtn">打开输出文件夹</button>
         </div>
       </div>
@@ -692,7 +712,7 @@
     </div>
   </section>
 
-  <footer class="foot">译文以 UTF-8 写入新文件，不覆盖原始字幕 · 文件仅在本机处理</footer>
+  <footer class="foot">译文以 UTF-8 写入原字幕同目录的新文件，不覆盖原始字幕 · 自动合批与并发请求加速 · 文件仅在本机处理</footer>
 </main>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
@@ -728,12 +748,13 @@
   }
   applyTheme(currentTheme(), false);
 
-  var ALLOWED = [".srt", ".vtt", ".lrc"];
   var state = {
     files: new Map(),
     model: "9B",
     source: "auto",
     target: "zh",
+    bias: "standard",
+    instruction: "",
     running: false,
     job: null,
     totalUnits: 0
@@ -743,8 +764,6 @@
   function $all(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
 
   var dropzone = $("#dropzone");
-  var fileInput = $("#fileInput");
-  var dirInput = $("#dirInput");
   var fileList = $("#fileList");
   var filePanel = $("#filePanel");
   var startBtn = $("#startBtn");
@@ -755,11 +774,11 @@
   var progressSub = $("#progressSub");
   var resultsZone = $("#resultsZone");
   var resultList = $("#resultList");
-  var zipBtn = $("#zipBtn");
   var openBtn = $("#openBtn");
   var outputPath = $("#outputPath");
   var toastEl = $("#toast");
   var toastTimer = null;
+  var picking = false;
 
   function extOf(name) {
     var i = name.lastIndexOf(".");
@@ -816,24 +835,47 @@
     $("#actionNote").textContent = note;
   }
 
-  function addFile(file, path) {
-    var ext = extOf(file.name);
-    if (ALLOWED.indexOf(ext) < 0) return false;
-    if (!path) path = file.webkitRelativePath || file.name;
-    path = String(path).replace(/\\/g, "/");
-    state.files.set(path, { file: file, path: path, size: file.size });
-    return true;
+  function addPaths(files) {
+    var added = 0;
+    (files || []).forEach(function (f) {
+      if (!f || !f.path) return;
+      var name = f.name || String(f.path).split(/[\\/]/).pop();
+      state.files.set(f.path, { path: f.path, name: name, size: f.size || 0 });
+      added++;
+    });
+    if (added) renderFiles();
+    return added;
   }
 
-  function addFileList(list) {
-    var added = 0, skipped = 0;
-    for (var i = 0; i < list.length; i++) {
-      var f = list[i];
-      if (addFile(f, f.webkitRelativePath || f.name)) added++;
-      else skipped++;
+  function setPickDisabled(disabled) {
+    ["#pickFiles", "#pickDir"].forEach(function (sel) {
+      var b = $(sel);
+      if (b) b.disabled = disabled;
+    });
+  }
+
+  async function pickFromServer(kind) {
+    if (state.running || picking) return;
+    picking = true;
+    setPickDisabled(true);
+    try {
+      var resp = await fetch("/api/pick", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ kind: kind })
+      });
+      var data = await resp.json();
+      if (!resp.ok || !data.ok) {
+        throw new Error((data && data.error) || "打开系统选择框失败");
+      }
+      var added = addPaths(data.files);
+      if (!added && kind === "dir") toast("所选文件夹内没有字幕文件", "warn");
+    } catch (err) {
+      toast(err && err.message ? err.message : "打开系统选择框失败", "error");
+    } finally {
+      picking = false;
+      setPickDisabled(false);
     }
-    if (skipped) toast("已忽略 " + skipped + " 个不支持的文件", "warn");
-    renderFiles();
   }
 
   function renderFiles() {
@@ -857,12 +899,11 @@
       meta.className = "file-meta";
       var nameEl = document.createElement("div");
       nameEl.className = "file-name";
-      nameEl.textContent = item.path.split("/").pop();
+      nameEl.textContent = item.name;
       nameEl.title = item.path;
       var subEl = document.createElement("div");
       subEl.className = "file-sub";
-      var hasDir = item.path.indexOf("/") >= 0;
-      subEl.textContent = (hasDir ? item.path + " · " : "") + fmtSize(item.size);
+      subEl.textContent = item.path + " · " + fmtSize(item.size);
       meta.appendChild(nameEl);
       meta.appendChild(subEl);
 
@@ -884,16 +925,6 @@
     });
 
     updateStart();
-  }
-
-  function toBase64(buf) {
-    var bytes = new Uint8Array(buf);
-    var chunk = 0x8000;
-    var bin = "";
-    for (var i = 0; i < bytes.length; i += chunk) {
-      bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
-    }
-    return btoa(bin);
   }
 
   function setProgress(pct, label, sub) {
@@ -977,10 +1008,8 @@
         "输出 " + ev.output_files + " 个文件 · 失败块 " + ev.failed_units +
         " · API 请求 " + ev.requests + " 次" +
         (ev.cache_hits ? " · 缓存命中 " + ev.cache_hits : ""));
-      zipBtn.href = ev.zip_url;
-      zipBtn.classList.toggle("hidden", !ev.output_files);
-      openBtn.classList.remove("hidden");
-      outputPath.textContent = "输出目录：" + ev.output_dir;
+      openBtn.classList.toggle("hidden", !ev.output_dir);
+      outputPath.textContent = ev.output_dir ? "输出目录：" + ev.output_dir : "";
       resultsZone.classList.remove("hidden");
       toast(ev.failed_units ? "翻译完成，但有部分字幕块失败，已保留原文" : "翻译完成", ev.failed_units ? "warn" : "ok");
     } else if (ev.type === "error") {
@@ -999,20 +1028,15 @@
     resultList.innerHTML = "";
     outputPath.textContent = "";
     resultsZone.classList.add("hidden");
-    zipBtn.classList.add("hidden");
     openBtn.classList.add("hidden");
-    zipBtn.href = "#";
     progressZone.classList.remove("hidden");
     progressFill.classList.add("running");
     setProgress(0, "准备中…", "正在读取文件…");
 
     try {
-      var payloadFiles = [];
-      var items = Array.from(state.files.values());
-      for (var i = 0; i < items.length; i++) {
-        var buf = await items[i].file.arrayBuffer();
-        payloadFiles.push({ path: items[i].path, data: toBase64(buf) });
-      }
+      var payloadFiles = Array.from(state.files.values()).map(function (item) {
+        return item.path;
+      });
 
       var resp = await fetch("/api/translate", {
         method: "POST",
@@ -1021,7 +1045,9 @@
           files: payloadFiles,
           model: state.model,
           source: state.source,
-          target: state.target
+          target: state.target,
+          bias: state.bias,
+          instruction: state.instruction
         })
       });
 
@@ -1081,32 +1107,34 @@
     updateDirection();
   });
 
+  $("#biasGroup").addEventListener("click", function (e) {
+    var b = e.target.closest(".seg");
+    if (!b || state.running) return;
+    state.bias = b.dataset.value;
+    setSeg("biasGroup", state.bias);
+  });
+
+  $("#instructionInput").addEventListener("input", function (e) {
+    state.instruction = e.target.value;
+  });
+
   $("#pickFiles").addEventListener("click", function (e) {
     e.stopPropagation();
-    fileInput.click();
+    pickFromServer("files");
   });
   $("#pickDir").addEventListener("click", function (e) {
     e.stopPropagation();
-    dirInput.click();
-  });
-
-  fileInput.addEventListener("change", function () {
-    if (fileInput.files && fileInput.files.length) addFileList(fileInput.files);
-    fileInput.value = "";
-  });
-  dirInput.addEventListener("change", function () {
-    if (dirInput.files && dirInput.files.length) addFileList(dirInput.files);
-    dirInput.value = "";
+    pickFromServer("dir");
   });
 
   dropzone.addEventListener("click", function (e) {
     if (e.target.closest("button")) return;
-    fileInput.click();
+    pickFromServer("files");
   });
   dropzone.addEventListener("keydown", function (e) {
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
-      fileInput.click();
+      pickFromServer("files");
     }
   });
 
@@ -1132,77 +1160,6 @@
       toast(e.message || "无法打开文件夹", "error");
     }
   });
-
-  /* ---------- 拖拽（支持文件夹递归） ---------- */
-  function walkEntry(entry, prefix) {
-    var full = prefix + entry.name;
-    if (entry.isFile) {
-      return new Promise(function (resolve) {
-        entry.file(function (file) {
-          var added = addFile(file, full) ? 1 : 0;
-          resolve({ added: added, skipped: added ? 0 : 1 });
-        }, function () { resolve({ added: 0, skipped: 1 }); });
-      });
-    }
-    if (entry.isDirectory) {
-      var reader = entry.createReader();
-      var added = 0, skipped = 0;
-      function readBatch() {
-        return new Promise(function (resolve) { reader.readEntries(resolve, function () { resolve([]); }); });
-      }
-      function next() {
-        return readBatch().then(function (batch) {
-          if (!batch.length) return { added: added, skipped: skipped };
-          return batch.reduce(function (p, child) {
-            return p.then(function () {
-              return walkEntry(child, full + "/").then(function (r) {
-                added += r.added; skipped += r.skipped;
-              });
-            });
-          }, Promise.resolve()).then(next);
-        });
-      }
-      return next();
-    }
-    return Promise.resolve({ added: 0, skipped: 0 });
-  }
-
-  function handleDrop(e) {
-    e.preventDefault();
-    dropzone.classList.remove("dragover");
-    var dt = e.dataTransfer;
-    if (!dt) return;
-    var items = dt.items;
-    if (items && items.length && items[0].webkitGetAsEntry) {
-      var entries = [];
-      for (var i = 0; i < items.length; i++) {
-        var en = items[i].webkitGetAsEntry();
-        if (en) entries.push(en);
-      }
-      var added = 0, skipped = 0;
-      entries.reduce(function (p, en) {
-        return p.then(function () {
-          return walkEntry(en, "").then(function (r) { added += r.added; skipped += r.skipped; });
-        });
-      }, Promise.resolve()).then(function () {
-        if (skipped) toast("已忽略 " + skipped + " 个不支持的文件", "warn");
-        renderFiles();
-      });
-    } else if (dt.files && dt.files.length) {
-      addFileList(dt.files);
-    }
-  }
-
-  dropzone.addEventListener("dragover", function (e) {
-    e.preventDefault();
-    dropzone.classList.add("dragover");
-  });
-  dropzone.addEventListener("dragleave", function (e) {
-    if (!dropzone.contains(e.relatedTarget)) dropzone.classList.remove("dragover");
-  });
-  dropzone.addEventListener("drop", handleDrop);
-  window.addEventListener("dragover", function (e) { e.preventDefault(); });
-  window.addEventListener("drop", function (e) { e.preventDefault(); });
 
   updateDirection();
 })();
