@@ -43,9 +43,15 @@ MODEL_MAP = {
     "35B": "Index-Translate-35B-A3B",
 }
 DEFAULT_MODEL_KEY = "35B"
-SINGLE_FILE_WORKERS = 8   # 单文件时的并发请求数
-MAX_FILE_WORKERS = 4      # 多文件时同时处理的文件数
-REQUEST_BUDGET = 20       # 全局并发请求上限（文件并发 × 单文件并发）
+# 效率档位：budget 为全局并发请求上限（文件并发 × 单文件并发），
+# files 为同时处理的文件数，delay 为请求间隔（秒）。
+SPEED_PRESETS = {
+    "safe": {"budget": 6, "files": 1, "delay": 0.08},
+    "balanced": {"budget": 12, "files": 3, "delay": 0.05},
+    "fast": {"budget": 20, "files": 4, "delay": 0.03},
+    "turbo": {"budget": 32, "files": 6, "delay": 0.015},
+}
+DEFAULT_SPEED_KEY = "fast"
 BIAS_PRESETS = {
     "standard": "",
     "asmr": (
@@ -181,14 +187,16 @@ def run_job(
     emit,
     cache: dict[str, str] | None = None,
     instruction: str = "",
+    speed_key: str = DEFAULT_SPEED_KEY,
 ) -> None:
+    preset = SPEED_PRESETS.get(speed_key) or SPEED_PRESETS[DEFAULT_SPEED_KEY]
     cfg = core.Config(
         model=MODEL_MAP[model_key],
         max_retries=4,
         retry_base_delay=2.0,
         timeout=180,
-        request_delay=0.03,
-        workers=SINGLE_FILE_WORKERS,
+        request_delay=preset["delay"],
+        workers=min(preset["budget"], 12),
         batch_size=14,
         batch_max_chars=700,
         instruction=instruction,
@@ -263,8 +271,8 @@ def run_job(
     translatable = sum(1 for p in parsed if p["units"] and not p["error"])
     file_workers = 1
     if translatable > 1:
-        file_workers = min(MAX_FILE_WORKERS, translatable)
-        cfg.workers = max(4, REQUEST_BUDGET // file_workers)
+        file_workers = max(1, min(preset["files"], translatable))
+        cfg.workers = max(2, preset["budget"] // file_workers)
 
     results: list[dict | None] = [None] * len(parsed)
     done_units = 0
@@ -428,6 +436,9 @@ def handle_translate(handler: "Handler") -> None:
         bias = str(payload.get("bias") or "asmr").strip().lower()
         if bias not in BIAS_PRESETS:
             raise ValueError("不支持的翻译偏向")
+        speed = str(payload.get("speed") or DEFAULT_SPEED_KEY).strip().lower()
+        if speed not in SPEED_PRESETS:
+            raise ValueError("不支持的效率档位")
         instruction = str(payload.get("instruction") or "").strip()
         if len(instruction) > 2000:
             raise ValueError("附加提示词过长（上限 2000 字）")
@@ -471,7 +482,7 @@ def handle_translate(handler: "Handler") -> None:
     try:
         run_job(
             job_id, files, model_key, direction, emit,
-            cache=cache, instruction=combined_instruction,
+            cache=cache, instruction=combined_instruction, speed_key=speed,
         )
     except ClientGone:
         pass

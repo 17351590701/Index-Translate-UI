@@ -263,7 +263,7 @@
     box-shadow: var(--glass-shadow);
   }
 
-  .shell { max-width: 980px; margin: 0 auto; padding: 30px 20px 64px; display: flex; flex-direction: column; gap: 18px; }
+  .shell { max-width: 980px; margin: 0 auto; padding: 20px 20px 44px; display: flex; flex-direction: column; gap: 13px; }
   .shell > * { animation: rise 0.55s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
   .shell > *:nth-child(2) { animation-delay: 0.05s; }
   .shell > *:nth-child(3) { animation-delay: 0.1s; }
@@ -271,7 +271,7 @@
   @keyframes rise { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
 
   /* ---------- 顶栏 ---------- */
-  .topbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 15px 20px; }
+  .topbar { position: relative; z-index: 50; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 15px 20px; }
   .brand { display: flex; align-items: center; gap: 13px; min-width: 0; }
   .logo {
     width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center; color: #fff; flex-shrink: 0;
@@ -322,8 +322,8 @@
   }
 
   /* ---------- 面板 ---------- */
-  .panel { padding: 22px 24px; }
-  .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+  .panel { padding: 16px 20px; }
+  .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
   .panel-head h2 { display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 600; letter-spacing: 0.02em; color: var(--text-strong); }
   .step {
     font-size: 10.5px; font-weight: 700; letter-spacing: 0.08em; color: var(--accent-ink);
@@ -334,8 +334,8 @@
 
   /* ---------- 上传区 ---------- */
   .dropzone {
-    display: flex; flex-direction: column; align-items: center; gap: 13px; text-align: center;
-    padding: 30px 22px 28px; border-radius: 20px;
+    display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center;
+    padding: 18px 20px 16px; border-radius: 18px;
     border: 1.5px dashed var(--drop-border);
     background: var(--drop-bg);
     transition: border-color 0.25s, background 0.25s, box-shadow 0.25s, transform 0.25s;
@@ -343,12 +343,12 @@
   }
   .dropzone:hover, .dropzone:focus-visible { border-color: var(--accent); background: var(--drop-hover-bg); }
   .dz-icon {
-    width: 56px; height: 56px; border-radius: 18px; display: grid; place-items: center; color: var(--dz-icon-fg);
+    width: 46px; height: 46px; border-radius: 15px; display: grid; place-items: center; color: var(--dz-icon-fg);
     background: var(--dz-icon-bg);
     border: 1px solid var(--dz-icon-bd);
     box-shadow: var(--dz-icon-shadow);
   }
-  .dz-icon svg { width: 26px; height: 26px; }
+  .dz-icon svg { width: 22px; height: 22px; }
   .dz-copy { display: flex; flex-direction: column; gap: 3px; }
   .dz-copy strong { font-size: 14.5px; font-weight: 600; letter-spacing: 0.01em; color: var(--text-strong); }
   .dz-copy span { font-size: 12.5px; color: var(--muted); }
@@ -386,7 +386,7 @@
   .file-panel-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; font-size: 12px; color: var(--muted); }
   .link-btn { background: none; border: 0; color: var(--accent); font-size: 12px; cursor: pointer; padding: 3px 2px; font-family: inherit; }
   .link-btn:hover { color: var(--accent-ink); text-decoration: underline; }
-  .file-list { list-style: none; display: flex; flex-direction: column; gap: 8px; max-height: 250px; overflow-y: auto; padding-right: 4px; }
+  .file-list { list-style: none; display: flex; flex-direction: column; gap: 8px; max-height: 156px; overflow-y: auto; padding-right: 4px; }
   .file-list::-webkit-scrollbar, .result-list::-webkit-scrollbar { width: 6px; }
   .file-list::-webkit-scrollbar-thumb, .result-list::-webkit-scrollbar-thumb { background: var(--scroll-thumb); border-radius: 99px; }
   .file-list::-webkit-scrollbar-track, .result-list::-webkit-scrollbar-track { background: transparent; }
@@ -414,7 +414,7 @@
   .icon-btn:hover { background: var(--danger-bg); border-color: var(--danger-bd); color: var(--danger-ink); }
 
   /* ---------- 设置 ---------- */
-  .settings-grid { display: grid; grid-template-columns: 1.15fr 1fr 1fr; gap: 18px; }
+  .settings-grid { display: grid; grid-template-columns: 1.15fr 1fr 1fr; gap: 14px; }
   .field { min-width: 0; }
   .field > label { display: block; font-size: 11.5px; color: var(--muted); margin-bottom: 8px; letter-spacing: 0.06em; }
   .segmented {
@@ -437,8 +437,8 @@
   .seg.active small { opacity: 0.82; }
 
   .direction-bar {
-    margin-top: 16px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
-    padding: 11px 15px; border-radius: 14px; font-size: 13px;
+    margin-top: 12px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+    padding: 9px 14px; border-radius: 14px; font-size: 13px;
     background: var(--inset-bg); border: 1px solid var(--inset-border);
     transition: border-color 0.2s, background 0.2s;
   }
@@ -448,21 +448,54 @@
   .direction-bar.invalid { border-color: var(--err-bd); background: var(--err-bg); }
 
   /* ---------- 翻译偏向与提示词 ---------- */
-  .bias-block { margin-top: 16px; display: flex; flex-direction: column; gap: 14px; }
+  .bias-block { margin-top: 12px; display: flex; flex-direction: column; gap: 12px; }
   .bias-block .segmented { flex-wrap: wrap; }
   .bias-block .seg { flex: 1 1 150px; }
-  .prompt-input {
-    width: 100%; min-height: 84px; resize: vertical;
-    padding: 11px 13px; border-radius: 14px;
-    background: var(--inset-bg); border: 1px solid var(--inset-border);
-    color: var(--text-strong); font-family: inherit; font-size: 12.5px; line-height: 1.6;
-    outline: none; transition: border-color 0.2s, box-shadow 0.2s;
+
+  /* ---------- 顶栏效率下拉 ---------- */
+  .speed-select { position: relative; flex-shrink: 0; }
+  .speed-btn {
+    display: inline-flex; align-items: center; gap: 7px; height: 34px;
+    padding: 0 9px 0 12px; border-radius: 11px;
+    background: var(--btn-bg); border: 1px solid var(--btn-border);
+    color: var(--text); font-family: inherit; font-size: 12px; cursor: pointer;
+    box-shadow: var(--btn-shadow);
+    transition: background 0.18s, border-color 0.18s, box-shadow 0.18s;
   }
-  .prompt-input::placeholder { color: var(--faint); }
-  .prompt-input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .speed-btn:hover { background: var(--btn-hover-bg); border-color: var(--btn-hover-border); }
+  .speed-btn[aria-expanded="true"] { border-color: var(--accent-border); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .speed-btn:focus-visible { outline: 2px solid var(--accent-border); outline-offset: 2px; }
+  .speed-key { font-size: 10.5px; letter-spacing: 0.08em; color: var(--muted); }
+  .speed-val { font-weight: 600; color: var(--text-strong); font-variant-numeric: tabular-nums; }
+  .speed-btn .chev { width: 12px; height: 12px; color: var(--muted); transition: transform 0.2s ease; }
+  .speed-btn[aria-expanded="true"] .chev { transform: rotate(180deg); }
+  .speed-menu {
+    position: absolute; right: 0; top: calc(100% + 8px); z-index: 80;
+    min-width: 172px; padding: 5px 5px 6px;
+    display: flex; flex-direction: column; gap: 2px;
+    background: #ffffff; border: 1px solid var(--glass-border);
+    border-radius: 16px;
+    box-shadow: 0 18px 42px rgba(15, 23, 42, 0.18), 0 2px 6px rgba(15, 23, 42, 0.06);
+    animation: menuIn 0.14s ease-out;
+  }
+  html[data-theme="dark"] .speed-menu { background: #171e29; }
+  .speed-menu[hidden] { display: none; }
+  @keyframes menuIn { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+  .speed-item {
+    display: flex; align-items: baseline; justify-content: space-between; gap: 14px;
+    width: 100%; padding: 8px 10px; border: 0; border-radius: 11px;
+    background: transparent; color: var(--text);
+    font-family: inherit; font-size: 12.5px; text-align: left; cursor: pointer;
+    transition: background 0.15s, color 0.15s;
+  }
+  .speed-item em { font-style: normal; font-size: 10.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .speed-item:hover { background: var(--chip-bg); }
+  .speed-item[aria-selected="true"] { background: var(--accent-soft); color: var(--accent-ink); font-weight: 600; }
+  .speed-item[aria-selected="true"] em { color: var(--accent-ink); opacity: 0.8; }
+  .speed-item:focus-visible { outline: 2px solid var(--accent-border); outline-offset: -2px; }
 
   /* ---------- 动作与进度 ---------- */
-  .action-panel { padding-bottom: 24px; }
+  .action-panel { padding-bottom: 18px; }
   .action-row { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
   .action-note { font-size: 12px; color: var(--muted); }
   .progress-zone { margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--inset-border); }
@@ -577,6 +610,19 @@
     </div>
     <div class="topbar-right">
       <div class="status-chip"><span class="dot"></span>本地运行 · 无需 API Key</div>
+      <div class="speed-select" id="speedSelectRoot">
+        <button type="button" class="speed-btn" id="speedBtn" aria-haspopup="listbox" aria-expanded="false" aria-label="翻译效率" title="并发越高越快；出现限流、超时或失败块时请调低">
+          <span class="speed-key">效率</span>
+          <span class="speed-val" id="speedVal">高速 · 20</span>
+          <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+        </button>
+        <div class="speed-menu" id="speedMenu" role="listbox" aria-label="翻译效率" hidden>
+          <button type="button" class="speed-item" role="option" data-value="safe" aria-selected="false"><span>保守</span><em>并发 6</em></button>
+          <button type="button" class="speed-item" role="option" data-value="balanced" aria-selected="false"><span>均衡</span><em>并发 12</em></button>
+          <button type="button" class="speed-item" role="option" data-value="fast" aria-selected="true"><span>高速</span><em>并发 20</em></button>
+          <button type="button" class="speed-item" role="option" data-value="turbo" aria-selected="false"><span>极速</span><em>并发 32</em></button>
+        </div>
+      </div>
       <button type="button" class="theme-toggle" id="themeToggle" role="switch" aria-checked="false" aria-label="切换浅色 / 深色主题" title="切换到深色主题">
         <span class="tt-icon tt-sun" aria-hidden="true">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
@@ -675,10 +721,6 @@
           <button type="button" class="seg" data-value="natural"><span>自然口语</span><small>流畅意译</small></button>
         </div>
       </div>
-      <div class="field">
-        <label for="instructionInput">附加翻译提示词（可选，叠加在所选偏向上）</label>
-        <textarea id="instructionInput" class="prompt-input" rows="3" maxlength="2000" placeholder="例如：角色名「〇〇」统一译作……；拟声词保留原文风格；第一人称统一用「我」；称呼「先輩」译作「前辈」"></textarea>
-      </div>
     </div>
   </section>
 
@@ -754,7 +796,7 @@
     source: "auto",
     target: "zh",
     bias: "asmr",
-    instruction: "",
+    speed: "fast",
     running: false,
     job: null,
     totalUnits: 0
@@ -1057,7 +1099,7 @@
           source: state.source,
           target: state.target,
           bias: state.bias,
-          instruction: state.instruction
+          speed: state.speed
         })
       });
 
@@ -1124,9 +1166,55 @@
     setSeg("biasGroup", state.bias);
   });
 
-  $("#instructionInput").addEventListener("input", function (e) {
-    state.instruction = e.target.value;
-  });
+  /* ---------- 效率下拉（自定义，记忆选择） ---------- */
+  (function initSpeedSelect() {
+    var root = $("#speedSelectRoot");
+    var btn = $("#speedBtn");
+    var menu = $("#speedMenu");
+    var val = $("#speedVal");
+    var labels = { safe: "保守 · 6", balanced: "均衡 · 12", fast: "高速 · 20", turbo: "极速 · 32" };
+    var SPEED_KEY = "subtitle-gui-speed";
+
+    function apply(value) {
+      value = labels[value] ? value : "fast";
+      state.speed = value;
+      val.textContent = labels[value];
+      $all(".speed-item", menu).forEach(function (b) {
+        b.setAttribute("aria-selected", b.dataset.value === value ? "true" : "false");
+      });
+    }
+
+    function open(flag) {
+      menu.hidden = !flag;
+      btn.setAttribute("aria-expanded", flag ? "true" : "false");
+    }
+
+    var saved = "fast";
+    try { saved = localStorage.getItem(SPEED_KEY) || "fast"; } catch (e) {}
+    apply(saved);
+
+    btn.addEventListener("click", function (e) {
+      e.stopPropagation();
+      open(menu.hidden);
+    });
+    menu.addEventListener("click", function (e) {
+      var item = e.target.closest(".speed-item");
+      if (!item) return;
+      apply(item.dataset.value);
+      try { localStorage.setItem(SPEED_KEY, state.speed); } catch (err) {}
+      open(false);
+      btn.focus();
+    });
+    document.addEventListener("click", function (e) {
+      if (!menu.hidden && !root.contains(e.target)) open(false);
+    });
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape" && !menu.hidden) {
+        open(false);
+        btn.focus();
+      }
+    });
+  })();
 
   $("#pickFiles").addEventListener("click", function (e) {
     e.stopPropagation();
