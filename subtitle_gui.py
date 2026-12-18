@@ -35,6 +35,15 @@ APP_DIR = Path(__file__).resolve().parent
 if str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
 
+# 打包成 EXE 后，界面文件在临时解包目录，缓存改放到用户数据目录
+FROZEN = bool(getattr(sys, "frozen", False))
+RESOURCE_DIR = Path(getattr(sys, "_MEIPASS", APP_DIR))
+DATA_DIR = (
+    Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "Index-Translate"
+    if FROZEN
+    else APP_DIR
+)
+
 import translate_subtitles as core  # noqa: E402
 
 MODEL_MAP = {
@@ -74,7 +83,7 @@ BIAS_PRESETS = {
     "natural": "请以自然流畅的口语意译，符合目标语言表达习惯，保留人物语气、情绪和字幕的简洁风格。",
 }
 ALLOWED_EXTS = {".srt", ".vtt", ".lrc"}
-CACHE_FILE = APP_DIR / "outputs" / ".cache" / "translations.json"
+CACHE_FILE = DATA_DIR / "outputs" / ".cache" / "translations.json"
 JOBS: dict[str, dict] = {}
 JOBS_LOCK = threading.Lock()
 CACHE_LOCK = threading.Lock()
@@ -82,7 +91,7 @@ PICK_LOCK = threading.Lock()
 MAX_FILES = 300
 MAX_FILE_BYTES = 20 * 1024 * 1024
 MAX_TOTAL_BYTES = 200 * 1024 * 1024
-HTML_FILE = APP_DIR / "subtitle_gui.html"
+HTML_FILE = RESOURCE_DIR / "subtitle_gui.html"
 
 
 def merge_shared_cache(local_cache: dict[str, str]) -> None:
@@ -679,11 +688,35 @@ def find_port(host: str, start: int) -> int:
             raise RuntimeError(f"找不到可用端口，请用 --port 手动指定: {e}") from e
 
 
+def run_desktop(host: str, start_port: int) -> int:
+    """桌面窗口模式：本地服务跑在后台线程，界面用系统 WebView 承载。"""
+    import webview  # 延迟导入，Web 模式无需该依赖
+
+    port = find_port(host, start_port)
+    server = LocalServer((host, port), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    url = f"http://{host}:{port}/"
+    webview.create_window(
+        "字幕翻译工作台",
+        url,
+        width=1120,
+        height=840,
+        min_size=(760, 540),
+        text_select=True,
+    )
+    webview.start()
+    server.shutdown()
+    server.server_close()
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="字幕翻译工作台（本地 Web 界面）")
     parser.add_argument("--host", default="127.0.0.1", help="监听地址（默认仅本机）")
     parser.add_argument("--port", type=int, default=8765, help="起始端口")
     parser.add_argument("--no-browser", action="store_true", help="启动后不自动打开浏览器")
+    parser.add_argument("--desktop", action="store_true", help="以桌面窗口打开（需要 pywebview）")
+    parser.add_argument("--browser", action="store_true", help="强制用浏览器打开，不启用桌面窗口")
     args = parser.parse_args(argv)
 
     if not HTML_FILE.is_file():
@@ -691,6 +724,14 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     CACHE_FILE.parent.mkdir(parents=True, exist_ok=True)
+    use_desktop = args.desktop or (FROZEN and not args.browser)
+
+    if use_desktop:
+        try:
+            return run_desktop(args.host, args.port)
+        except Exception as e:  # 缺少 WebView 运行库等情况，退回浏览器模式
+            print(f"桌面窗口启动失败，改用浏览器模式: {e}", file=sys.stderr)
+
     port = find_port(args.host, args.port)
     server = LocalServer((args.host, port), Handler)
     url = f"http://{args.host}:{port}/"
@@ -715,4 +756,24 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except Exception as exc:  # 无控制台模式下也要能看到错误
+        import traceback
+
+        detail = traceback.format_exc()
+        try:
+            DATA_DIR.mkdir(parents=True, exist_ok=True)
+            (DATA_DIR / "error.log").write_text(detail, encoding="utf-8")
+        except OSError:
+            pass
+        if FROZEN:
+            import ctypes
+
+            ctypes.windll.user32.MessageBoxW(
+                0,
+                f"{exc}\n\n详细信息已写入：\n{DATA_DIR / 'error.log'}",
+                "字幕翻译工作台 · 启动失败",
+                0x10,
+            )
+        raise

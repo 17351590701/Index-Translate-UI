@@ -1,0 +1,13 @@
+# 打包产物
+Index-Translate.exe
+build/
+dist/
+
+# 运行时本地数据
+outputs/
+__pycache__/
+*.pyc
+
+# 编辑器与临时目录
+.idea/
+.screenshots/

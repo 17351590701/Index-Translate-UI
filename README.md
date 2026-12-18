@@ -11,4 +11,20 @@
 6. 翻译效率档位（保守 / 均衡 / 高速 / 极速），位于顶部栏，随点随调
 
 ## 使用方法
-双击 `start_gui.bat` 一键启动项目
+
+方式一：双击 `Index-Translate.exe`（独立桌面窗口，无命令行、无需浏览器、无需安装 Python）
+
+方式二：双击 `start_gui.bat`（源码方式，会打开命令行与浏览器）
+
+## 打包成 EXE
+
+```bash
+pip install pywebview pyinstaller
+python build_exe.py
+```
+
+产物为根目录的 `Index-Translate.exe`（单文件，约 16 MB，图标取自 `app.ico`），依赖系统自带的 WebView2 运行库（Win10/11 一般已内置）。
+
+命令行参数：`--browser` 强制用浏览器打开，`--port 9000` 指定起始端口。
+
+EXE 模式下翻译缓存位于 `%LOCALAPPDATA%\Index-Translate\outputs\.cache\`，启动异常会记录到同目录的 `error.log`。
